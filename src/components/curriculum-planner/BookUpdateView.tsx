@@ -34,7 +34,7 @@ export default function BookUpdateView({ onClose, onChanged }: { onClose: () => 
 
   const reload = useCallback(async () => {
     const r = await loadUpdateDb()
-    setMissing(r.missing); if (r.error) showToast(r.error); setDb(r.db)
+    setMissing(r.missing); if (r.error) showToast(r.error, { tone: 'error' }); setDb(r.db)
     return r.db
   }, [showToast])
   useEffect(() => {
@@ -48,7 +48,7 @@ export default function BookUpdateView({ onClose, onChanged }: { onClose: () => 
 
   const runOne = async (e: CatalogueEntry, p: BookPlan) => {
     const err = await replaceBook(e, p)
-    if (err) { showToast(`${bookLabel(e)}: ${err}`); return false }
+    if (err) { showToast(`${bookLabel(e)}: ${err}`, { tone: 'error' }); return false }
     return true
   }
   const updateOne = async (e: CatalogueEntry, p: BookPlan) => {
@@ -59,7 +59,7 @@ export default function BookUpdateView({ onClose, onChanged }: { onClose: () => 
   const runSplit = async (s: SplitPlan) => {
     setBusy('split')
     const err = await splitBook(SPLIT_SERIES, s)
-    if (err) showToast(err); else { showToast(ko ? '반을 단계별 책으로 옮겼습니다' : 'Classes moved onto the level books'); onChanged() }
+    if (err) showToast(err, { tone: 'error' }); else { showToast(ko ? '반을 단계별 책으로 옮겼습니다' : 'Classes moved onto the level books'); onChanged() }
     await reload(); setBusy(null)
   }
   const updateAll = async () => {
@@ -79,7 +79,7 @@ export default function BookUpdateView({ onClose, onChanged }: { onClose: () => 
       fresh = await reload()
     }
     const s = fresh && catalogue ? planSplit(SPLIT_SERIES, catalogue.filter(e => e.book.series === SPLIT_SERIES), fresh) : null
-    if (s?.ready) { setProgress(SPLIT_SERIES); const err = await splitBook(SPLIT_SERIES, s); if (err) showToast(err); await reload() }
+    if (s?.ready) { setProgress(SPLIT_SERIES); const err = await splitBook(SPLIT_SERIES, s); if (err) showToast(err, { tone: 'error' }); await reload() }
     setProgress(''); setBusy(null); onChanged()
     showToast(ko ? '업데이트를 마쳤습니다' : 'The books are up to date')
   }

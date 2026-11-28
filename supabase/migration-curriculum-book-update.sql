@@ -160,6 +160,7 @@ END $$;
 CREATE OR REPLACE FUNCTION curriculum_split_book(p_old_book UUID, p_map JSONB) RETURNS INT LANGUAGE plpgsql AS $$
 DECLARE pl RECORD; nb UUID; npl UUID; umap JSONB := '{}'::jsonb; pmap JSONB := '{}'::jsonb; m JSONB; n INT := 0; old_ids UUID[];
   has_review BOOLEAN := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'curriculum_pacing' AND column_name = 'review_weeks');
+  has_aim BOOLEAN := EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'curriculum_placements' AND column_name = 'aim_date');
 BEGIN
   FOR m IN SELECT x FROM jsonb_array_elements(COALESCE(p_map, '[]'::jsonb)) AS x LOOP
     umap := umap || jsonb_build_object(m->>'old', m->>'new');
@@ -175,9 +176,11 @@ BEGIN
       SELECT id INTO npl FROM curriculum_placements
       WHERE book_id = nb AND english_class = pl.english_class AND grade = pl.grade AND academic_year = pl.academic_year AND term = pl.term AND is_master = pl.is_master;
       IF npl IS NULL THEN
-        INSERT INTO curriculum_placements (book_id, english_class, grade, academic_year, term, is_master, created_by, aim_date)
-        VALUES (nb, pl.english_class, pl.grade, pl.academic_year, pl.term, pl.is_master, pl.created_by, pl.aim_date)
+        INSERT INTO curriculum_placements (book_id, english_class, grade, academic_year, term, is_master, created_by)
+        VALUES (nb, pl.english_class, pl.grade, pl.academic_year, pl.term, pl.is_master, pl.created_by)
         RETURNING id INTO npl;
+        -- The aim date only where migration-curriculum-class-plans.sql has added the column.
+        IF has_aim THEN EXECUTE 'UPDATE curriculum_placements SET aim_date = (SELECT aim_date FROM curriculum_placements WHERE id = $2) WHERE id = $1' USING npl, pl.id; END IF;
       END IF;
       -- review_weeks only where migration-curriculum-review-weeks.sql has been run.
       EXECUTE format(
