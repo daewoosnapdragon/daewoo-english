@@ -10,7 +10,7 @@ import { setTap, clearTap } from '@/lib/classDriftData'
 import { partNeedsUpdate } from '@/lib/dbUpdate'
 import { unitBank } from '@/lib/planLinks'
 import { standardInfo, standardTitle } from '@/lib/standardText'
-import type { Anchor } from '@/lib/classDrift'
+import { dayLabel, type Anchor } from '@/lib/classDrift'
 import type { Planner } from './usePlanner'
 import { ExternalLink, Trash2, X } from 'lucide-react'
 
@@ -64,10 +64,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   // Where the class is: a tap from this panel's unit (a module's first story), and the note when the anchor is here.
   const tapUnitId = first.unit_id
   const anchorHere = !!anchor && mine.some(r => r.unit_id === anchor.unitId)
-  const fmtDay = (iso: string) => {
-    const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
-    return ko ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}`
-  }
+  const fmtDay = (iso: string) => dayLabel(iso, ko)
   const tapNow = async () => {
     if (busy || !currentTeacher) return
     setBusy(true)

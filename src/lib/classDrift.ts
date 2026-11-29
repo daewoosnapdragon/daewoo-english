@@ -116,3 +116,9 @@ export function drawLine(line: { id: string; base: number; created_at: string; w
   }
   return out
 }
+
+/** "14 Dec" / "12월 14일". A date-only string is that day; a timestamp is read in the viewer's local time. */
+export function dayLabel(iso: string, ko: boolean): string {
+  const d = iso.length === 10 ? new Date(`${iso}T00:00:00`) : new Date(iso)
+  return ko ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}`
+}
