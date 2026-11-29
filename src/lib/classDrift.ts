@@ -75,27 +75,44 @@ export function weekLabels(cols: { half: 'spring' | 'fall'; teaching: boolean }[
   })
 }
 
-/** Stretches module `from`..`to` by `delta` weeks: the module's total snaps to whole weeks (min 1) and is spread over its stories in half weeks. */
+/** Stretches module `from`..`to` by `delta` weeks: the module's total snaps to whole weeks (min 1 week, half a week per story) and is spread over its stories in half weeks.
+ *  No move leaves it as it is, and a module already shorter than its minimum is never grown by shrinking it. */
 export function stretchModule(weeks: number[], from: number, to: number, delta: number): number[] {
-  if (from < 0 || from > to || to >= weeks.length) return weeks.slice()
+  if (from < 0 || from > to || to >= weeks.length || !Math.round(delta)) return weeks.slice()
   let sum = 0
   for (let i = from; i <= to; i++) sum += weeks[i]
-  const total = Math.max(1, Math.round(sum + delta))
+  const total = Math.max(Math.min(Math.max(1, 0.5 * (to - from + 1)), sum), Math.round(sum + delta))
+  if (delta < 0 && total >= sum - 1e-9) return weeks.slice()
   const out = weeks.slice()
   spreadEvenly(total, to - from + 1).forEach((w, i) => { out[from + i] = w })
   return out
 }
 
-/** A subject line's books as drawn: in follow-on order (term start, then when assigned), each starts at its term or where the book before it is drawn to end; a re-anchored book is drawn by anchoredWeeks from there, and its drawn end is where the next book follows on. */
-export function drawLine(line: { id: string; base: number; created_at: string; weeks: number[]; reviews: number[]; anchor?: { index: number; start: number } }[]): Map<string, { start: number; weeks: number[]; reviews: number[] }> {
+/** A subject line's books as drawn: in follow-on order (term start, then when assigned), each starts at its term or where the book before it is drawn to end; a re-anchored book is drawn by anchoredWeeks from there, and its drawn end is where the next book follows on.
+ *  When the class is already in a book (its anchor) before the books ahead of it on the line are drawn to end, the class has moved on: those books are cut at its start,
+ *  filled in order (unit, its review, next unit, ...) while space remains, the rest 0 (`cut`); a book starting after that point draws nothing. */
+export function drawLine(line: { id: string; base: number; created_at: string; weeks: number[]; reviews: number[]; anchor?: { index: number; start: number } }[]): Map<string, { start: number; weeks: number[]; reviews: number[]; cut?: boolean }> {
   const sorted = [...line].sort((a, b) => a.base - b.base || a.created_at.localeCompare(b.created_at))
-  const out = new Map<string, { start: number; weeks: number[]; reviews: number[] }>()
+  const out = new Map<string, { start: number; weeks: number[]; reviews: number[]; cut?: boolean }>()
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
   let end = 0
   for (const b of sorted) {
     const from = Math.max(b.base, end)
     const d = b.anchor ? anchoredWeeks(from, b.weeks, b.reviews, b.anchor.index, b.anchor.start) : { start: from, weeks: b.weeks.slice(), reviews: b.weeks.map((_, i) => b.reviews[i] || 0) }
+    if (d.start < end - 1e-9) {
+      for (const prev of Array.from(out.values())) {
+        if (prev.start + sum(prev.weeks) + sum(prev.reviews) <= d.start + 1e-9) continue
+        let rest = Math.max(0, d.start - prev.start)
+        for (let i = 0; i < prev.weeks.length; i++) {
+          const wi = Math.min(prev.weeks[i], rest); rest -= wi
+          const ri = Math.min(prev.reviews[i], rest); rest -= ri
+          prev.weeks[i] = wi; prev.reviews[i] = ri
+        }
+        prev.cut = true
+      }
+    }
     out.set(b.id, d)
-    end = d.start + d.weeks.reduce((x, y) => x + y, 0) + d.reviews.reduce((x, y) => x + y, 0)
+    end = d.start + sum(d.weeks) + sum(d.reviews)
   }
   return out
 }

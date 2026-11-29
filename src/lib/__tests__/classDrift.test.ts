@@ -86,6 +86,15 @@ describe('weekLabels', () => {
 describe('stretchModule', () => {
   it('shares the new module total in halves', () => expect(stretchModule([1, 1, 1, 2], 0, 2, 1)).toEqual([1, 1.5, 1.5, 2]))
   it('clamps to one week', () => expect(stretchModule([1, 1, 1, 2], 0, 2, -9)).toEqual([0.5, 0.5, 0.5, 2]))
+  it('a lone half-week story stays half a week with no move or a shrink', () => {
+    expect(stretchModule([0.5, 2], 0, 0, 0)).toEqual([0.5, 2])
+    expect(stretchModule([0.5, 2], 0, 0, -1)).toEqual([0.5, 2])
+    expect(stretchModule([0.5, 2], 0, 0, -3)).toEqual([0.5, 2])
+  })
+  it('no move leaves uneven stories as they are', () => expect(stretchModule([1, 0.5, 1.5], 0, 2, 0)).toEqual([1, 0.5, 1.5]))
+  it('a shrink never makes the module longer', () => {
+    for (const d of [-1, -2, -5]) { const w = stretchModule([0.5, 0.5, 0.5, 2], 0, 2, d); expect(w[0] + w[1] + w[2]).toBeLessThanOrEqual(1.5) }
+  })
 })
 
 describe('drawLine', () => {
@@ -113,5 +122,24 @@ describe('drawLine', () => {
   it('an anchor before a following book’s start moves its start there', () => {
     const m = drawLine([bk('a', 0, [4]), bk('b', 0, [2, 2], { anchor: { index: 1, start: 2 } })])
     expect(m.get('b')).toEqual({ start: 2, weeks: [0, 2], reviews: [0, 0] })
+    // The class has moved on from a: it is cut where b starts.
+    expect(m.get('a')).toEqual({ start: 0, weeks: [2], reviews: [0], cut: true })
+  })
+  it('cuts the book before in order, unit then its review, and the book after follows the anchored one', () => {
+    const m = drawLine([bk('a', 0, [2, 2], { reviews: [1, 0] }), bk('b', 0, [2, 2], { anchor: { index: 0, start: 2.5 } }), bk('c', 0, [1])])
+    expect(m.get('a')).toEqual({ start: 0, weeks: [2, 0], reviews: [0.5, 0], cut: true })
+    expect(m.get('b')?.start).toBe(2.5)
+    expect(m.get('c')?.start).toBe(6.5)
+  })
+  it('a book that would start after the anchor draws nothing', () => {
+    const m = drawLine([bk('a', 0, [3]), bk('x', 0, [2], { created_at: 'a2' }), bk('b', 0, [2], { anchor: { index: 0, start: 1 } })])
+    expect(m.get('a')).toEqual({ start: 0, weeks: [1], reviews: [0], cut: true })
+    expect(m.get('x')).toEqual({ start: 3, weeks: [0], reviews: [0], cut: true })
+    expect(m.get('b')?.start).toBe(1)
+  })
+  it('leaves a book that ends before the anchor alone', () => {
+    const m = drawLine([bk('a', 0, [2]), bk('x', 0, [3], { created_at: 'a2' }), bk('b', 0, [2], { anchor: { index: 0, start: 3 } })])
+    expect(m.get('a')).toEqual({ start: 0, weeks: [2], reviews: [0] })
+    expect(m.get('x')).toEqual({ start: 2, weeks: [1], reviews: [0], cut: true })
   })
 })

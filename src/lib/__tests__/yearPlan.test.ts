@@ -312,4 +312,33 @@ describe('whole-week steps', () => {
     expect(moveUnits([2, 2, 2], 1, 1, 1, 1)).toEqual([3, 2, 1])
     expect(spreadEvenly(5, 2, 1)).toEqual([2, 3])
   })
+  it('whole-week drags never grow a half-week unit or run against the pointer', () => {
+    // A 0.5-week unit before the slid one: dragging left cannot shrink it, so nothing moves (never right).
+    expect(moveUnits([0.5, 2, 2], 1, 1, -1, 1)).toEqual([0.5, 2, 2])
+    expect(moveUnits([0.5, 2, 2], 1, 1, -3, 1)).toEqual([0.5, 2, 2])
+    expect(moveUnits([0.5, 2, 2], 1, 1, 1, 1)).toEqual([1.5, 2, 1])
+    // A 0.5-week unit after it: dragging right cannot take from it, so nothing moves (never left).
+    expect(moveUnits([2, 2, 0.5], 1, 1, 1, 1)).toEqual([2, 2, 0.5])
+    expect(moveUnits([2, 2, 0.5], 1, 1, -1, 1)).toEqual([1, 2, 1.5])
+    // A 1.5-week neighbour gives what it can above one week.
+    expect(moveUnits([1.5, 2, 2], 1, 1, -1, 1)).toEqual([1, 2, 2.5])
+    for (const d of [-3, -2, -1, 1, 2, 3]) for (const w of [[0.5, 2, 0.5], [0.5, 0.5, 0.5], [1.5, 1, 0.5]]) {
+      const out = moveUnits(w, 1, 1, d, 1)
+      expect(Math.sign(out[0] - w[0]) * Math.sign(d)).toBeGreaterThanOrEqual(0)
+      expect(Math.min(...out.map((x, i) => x - Math.min(1, w[i])))).toBeGreaterThanOrEqual(0)
+    }
+    // Shrinking the line after a 0.5-week unit leaves it 0.5; lengthening goes by whole weeks.
+    expect(moveBoundary([0.5, 2], 0, -1, 1)).toEqual([0.5, 2])
+    expect(moveBoundary([0.5, 2], 0, 1, 1)).toEqual([1.5, 2])
+    expect(moveBoundary([1.5, 2], 0, -1, 1)).toEqual([1, 2])
+  })
+  it('squeezing a book with half-week units never makes it longer', () => {
+    const was = [0.5, 2, 2]
+    for (let t = 0; t <= 4; t++) expect(sum(spreadEvenly(t, 3, 1, was))).toBeLessThanOrEqual(4.5)
+    expect(spreadEvenly(2, 3, 1, was)).toEqual([0.5, 1, 1])
+    expect(spreadEvenly(1, 3, 1, [0.5, 0.5, 0.5])).toEqual([0.5, 0.5, 0.5])
+    expect(spreadEvenly(4, 3, 1, was)).toEqual([1, 1, 2])
+    expect(spreadEvenly(2, 3, 1, [0.5, 0.5, 2])).toEqual([0.5, 0.5, 1])
+    expect(spreadEvenly(2, 3, 1, [2, 2, 2])).toEqual([1, 1, 1])
+  })
 })

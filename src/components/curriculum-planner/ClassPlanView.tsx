@@ -329,7 +329,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   /** What a drag saves: the drawn lengths from where the class is onward; units before it keep their stored lengths (their drawn lengths come from the anchor, and no drag changes them). */
   const toSave = (pl: CurriculumPlacement, drawn: number[]) => { const an = anchorOf(pl), rs = rowsOf(pl.id); return drawn.map((x, i) => an && i < an.index && rs[i] ? Number(rs[i].weeks) : x) }
   /** A book's end stretched to `total` weeks from unit `lo` on (the units before keep theirs): whole weeks per unit, an Into Reading story may be half a week. */
-  const stretchFrom = (w0: number[], lo: number, total: number, anth: boolean) => [...w0.slice(0, lo), ...spreadEvenly(Math.round(total), w0.length - lo, anth ? 0.5 : 1)]
+  const stretchFrom = (w0: number[], lo: number, total: number, anth: boolean) => [...w0.slice(0, lo), ...spreadEvenly(Math.round(total), w0.length - lo, anth ? 0.5 : 1, w0.slice(lo))]
   /** Starts a drag on a book's end or a unit line, measured against the book's own lane. */
   const startDrag = (e: React.PointerEvent, d: Omit<Drag, 'x0' | 'left' | 'width' | 'c0' | 'wc'>) => {
     if (!canEdit || saving) return
@@ -487,7 +487,9 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       const planned = draft && draft.id === pl.id ? total : totalWeeks(rowsP)
       // Units before `lo` are where the class has been: no drag moves them, so the anchor's start stays put.
       const lo = an ? an.index : 0
-      return { pl, b, tone, w, segs, rowsP, rv, at, spans, shift, total, pastYear, startCol, endCol, overFrom, over, sug2, sugEnd, anthology, aim, planned, lo }
+      // A book cut where the next one on its line starts (the class has moved on) is drawn from that, so it is not dragged.
+      const drags = canEdit && !dr.cut
+      return { pl, b, tone, w, segs, rowsP, rv, at, spans, shift, total, pastYear, startCol, endCol, overFrom, over, sug2, sugEnd, anthology, aim, planned, lo, drags }
     })
     // Labels: the longest form that fits each bar; numbered bars of one kind all take the same form.
     const room = (L: number, R: number) => tl ? barH - 14 : (R - L) / WC * trackW - 10
@@ -498,7 +500,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
         <div className="absolute inset-0 overflow-hidden">
           {backdrop(r.grade)}
           {items.map(it => {
-            const { pl, tone, w, segs, rowsP, rv, at, shift, anthology, lo } = it
+            const { pl, tone, w, segs, rowsP, rv, at, shift, anthology, lo, drags } = it
             const span = (sg: Seg) => { const a = shift + at[sg.from], z = shift + at[sg.to] + w[sg.to]; return { a, z, L: edgeL(a, h), R: Math.min(N, edgeR(z, h)) } }
             // A unit (or module) cut to nothing by where the class is: not drawn.
             const shown = (sg: Seg) => sumOf(w.slice(sg.from, sg.to + 1)) > 1e-9
@@ -519,7 +521,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   if (L >= c1 || R <= c0) return null
                   // Any unit (or module) but the first slides: it keeps its length, the unit before it fills the gap, the units after stay put.
                   // Not where the class is (its start is fixed by it) nor before it.
-                  const slides = canEdit && sg.from > lo
+                  const slides = drags && sg.from > lo
                   return (
                     <button key={sg.key + sg.from} aria-expanded={openBar?.plId === pl.id && openBar.ids[0] === rowsP[sg.from].id} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${ko ? ' · 눌러서 자세히 보기' + (slides ? ', 끌어서 옮기기' : '') : ' · click for details' + (slides ? ', drag to move it' : '')}`}
                       onClick={() => { if (slid.current) return; setRvPop(null); setBookPop(null); setOpenBar(o => o && o.plId === pl.id && o.ids[0] === rowsP[sg.from].id && o.ids.length === sg.to - sg.from + 1 ? null : { plId: pl.id, ids: rowsP.slice(sg.from, sg.to + 1).map(x => x.id), grade: r.grade }) }}
@@ -553,7 +555,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
         </div>
         {/* Outside the clip: level-test tags, the past-the-year marker and the handles, each only when its column is in the window. */}
         {items.map((it, ix) => {
-          const { pl, tone, w, segs, rowsP, rv, at, spans, shift, total, endCol, anthology, lo } = it
+          const { pl, tone, w, segs, rowsP, rv, at, spans, shift, total, endCol, anthology, lo, drags } = it
           const atYearEnd = c1 === N
           // Only the first book on the line that crosses the year end draws the badge and grip; the badge shows the line's total overflow.
           const firstPast = items.findIndex(x => x.pastYear > 0)
@@ -564,7 +566,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
             <Fragment key={pl.id}>
               {pins.filter(pn => inWin(pn.col)).map(pn => { const tag = tagAt(segs, spans, shift, h, pn.col); return tag ? <span key={pn.label} title={`${pn.label}: ${tag === '✓' ? (ko ? '끝남' : 'finished') : tag}`} className="absolute top-0 -translate-x-1/2 z-[3] rounded-sm bg-ink text-paper px-1 text-[length:calc(11px*var(--ts))] font-semibold leading-[14px] whitespace-nowrap pointer-events-none max-w-[110px] truncate" style={{ left: pos(pn.col) }}>{tag}</span> : null })}
               {pastYear > 0 && atYearEnd && <span className="absolute top-[15px] z-[4] rounded-full bg-bad text-white px-2 text-[length:calc(11px*var(--ts))] font-bold leading-[20px] whitespace-nowrap" style={{ left: `calc(100% + 14px)` }} title={ko ? '한 해를 넘어갑니다' : 'Runs past the end of the year'}>+{num(pastYear)} {ko ? '주' : 'wk'}</span>}
-              {canEdit && rowsP.length > 1 && segs.map(sg => {
+              {drags && rowsP.length > 1 && segs.map(sg => {
                 // The line after each unit (or module) but the last; from where the class is on, so the lines before it (and its start) stay put.
                 const k = sg.to
                 if (k >= w.length - 1 || k < lo) return null
@@ -578,7 +580,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   <span className="absolute left-[4px] top-1 bottom-1 w-[2px] rounded bg-ink opacity-0 group-hover:opacity-70" />
                 </span>
               })}
-              {canEdit && rowsP.length > 0 && !hidePastGrip && (pastYear > 0 ? atYearEnd : (endCol > c0 + 1e-9 && endCol <= c1 + 1e-9)) && (
+              {drags && rowsP.length > 0 && !hidePastGrip && (pastYear > 0 ? atYearEnd : (endCol > c0 + 1e-9 && endCol <= c1 + 1e-9)) && (
                 <button data-grip="1" aria-label={ko ? '책 길이 조절' : `Stretch or squeeze ${labelOf(pl)}`} title={ko ? '끌어서 길이 조절 (←/→ 키도 됨)' : 'Drag to stretch or squeeze (or use ← →)'}
                   onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'end', k: lo, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: edgeR(shift + total, h), anth: anthology })}
                   onKeyDown={e => {
@@ -586,7 +588,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     e.preventDefault()
                     // To the next whole week either way, from where the class is on.
                     const now = sumOf(w.slice(lo))
-                    void save(pl, toSave(pl, stretchFrom(w, lo, e.key === 'ArrowRight' ? Math.floor(now + 1e-9) + 1 : Math.max(1, Math.ceil(now - 1e-9) - 1), anthology)), 'stretched on the class plan')
+                    void save(pl, toSave(pl, stretchFrom(w, lo, e.key === 'ArrowRight' ? Math.floor(now + 1e-9) + 1 : Math.max(0, Math.ceil(now - 1e-9) - 1), anthology)), 'stretched on the class plan')
                   }}
                   className="absolute top-[10px] w-[14px] -ml-[7px] cursor-ew-resize z-[5] flex items-center justify-center touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" style={{ left: pastYear > 0 ? `calc(100% + 6px)` : pos(endCol), height: barH + 10 }}>
                   <span className="w-[6px] rounded-sm" style={{ height: barH, background: tone.text, boxShadow: '0 0 0 2px rgb(var(--white))' }} />
@@ -783,10 +785,11 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     const all = rowsOf(pl.id), from = all.findIndex(x => x.id === openBar.ids[0])
                     if (from < 0) return null
                     const alive = openBar.ids.map(id => all.findIndex(x => x.id === id)).filter(i => i >= 0)
-                    // A re-anchored book: the panel reads the weeks as drawn. Its week count lays rows out from half a week each, so the units cut to 0 before this one are taken back off the offset.
+                    // A re-anchored (or cut) book: the panel reads the weeks as drawn. Its week count lays rows out from half a week each, so the units cut to 0 before this one are taken back off the offset.
                     const dr = drawnOf(pl), an = anchorOf(pl)
-                    const rowsShown = an ? all.map((x, i) => ({ ...x, weeks: dr.weeks[i] ?? x.weeks, review_weeks: dr.reviews[i] ?? x.review_weeks })) : all
-                    const cut = an ? sumOf(dr.weeks.slice(0, from).map(x => Math.max(0.5, x) - x)) : 0
+                    const asDrawn = !!(an || dr.cut)
+                    const rowsShown = asDrawn ? all.map((x, i) => ({ ...x, weeks: dr.weeks[i] ?? x.weeks, review_weeks: dr.reviews[i] ?? x.review_weeks })) : all
+                    const cut = asDrawn ? sumOf(dr.weeks.slice(0, from).map(x => Math.max(0.5, x) - x)) : 0
                     return <div role="row"><div role="cell"><UnitPanel p={p} pl={pl} rows={rowsShown} from={from} to={Math.max(...alive)} canEdit={canEdit} ko={ko} onClose={() => setOpenBar(null)} fail={fail} weekOffset={Math.max(0, Math.round((dr.start - termBase(pl) - cut) * 2) / 2)}
                       anchor={an?.anchor} tapsMissing={!!live?.missing} onTapsChanged={() => setDriftTick(t => t + 1)} /></div></div>
                   })()}

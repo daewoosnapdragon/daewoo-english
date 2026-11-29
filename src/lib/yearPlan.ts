@@ -9,32 +9,43 @@ import { addDays, mondayOf, termDates, weekList, type CurriculumPlacement, type 
 // teaching weeks, so they are skipped. See ClassPlanView.tsx.
 
 const half = (n: number, step = 0.5) => Math.round(n / step) * step
+/** A unit's floor in a drag: one step, or its length when the drag started if that was already shorter (a half-week unit in a whole-week drag is never grown by it). */
+const floorOf = (was: number, step: number) => Math.min(step, Math.max(0, was))
 
-/** `total` weeks shared evenly over `k` units in half weeks: everyone gets the same, the half weeks left over go to units spread down the list. */
-export function spreadEvenly(total: number, k: number, step = 0.5): number[] {
+/** `total` weeks shared evenly over `k` units in half weeks (or `step`s): everyone gets the same, the steps left over go to units spread down the list.
+ *  `was`: the units' lengths when the drag started. Too little for a step each, a unit already shorter than a step keeps its length and the others
+ *  get a step while the total allows (in order), so squeezing never makes the book longer than `total` or than it was. */
+export function spreadEvenly(total: number, k: number, step = 0.5, was?: number[]): number[] {
   if (k <= 0) return []
+  if (was && Math.round(Math.max(0, total) / step) < k) {
+    const out = Array.from({ length: k }, (_, i) => floorOf(was[i] ?? step, step))
+    let rest = total - out.reduce((a, x) => a + x, 0)
+    for (let i = 0; i < k && rest > 1e-9; i++) { const add = step - out[i]; if (add > 1e-9 && add <= rest + 1e-9) { out[i] = step; rest -= add } }
+    return out
+  }
   const halves = Math.max(k, Math.round(Math.max(0, total) / step))
   const base = Math.floor(halves / k), extra = halves - base * k
   return Array.from({ length: k }, (_, i) => (base + (Math.floor((i + 1) * extra / k) > Math.floor(i * extra / k) ? 1 : 0)) * step)
 }
 
-/** Moves the line after unit `k` by `delta` weeks: that unit gets longer or shorter (never below half a week) and the units after it move along, keeping their lengths. */
+/** Moves the line after unit `k` by `delta` weeks (in `step`s): that unit gets longer or shorter (never below a step, or below its own length when that was shorter) and the units after it move along, keeping their lengths. */
 export function moveBoundary(weeks: number[], k: number, delta: number, step = 0.5): number[] {
   if (k < 0 || k >= weeks.length) return weeks.slice()
   const out = weeks.slice()
-  out[k] = Math.max(step, weeks[k] + half(delta, step))
+  out[k] = Math.max(floorOf(weeks[k], step), weeks[k] + half(delta, step))
   return out
 }
 
 /** Slides units `from`..`to` by `delta` weeks, keeping their lengths: the unit before them grows or shrinks to fill, and the
  *  unit after gives the time back (or takes it), so the units after stay where they are. Sliding the last unit moves the book's
- *  end. The first unit stays where the book starts. No unit goes below half a week; moves are in half weeks. */
+ *  end. The first unit stays where the book starts. Moves are in `step`s (half weeks by default); no unit goes below a step, or below its own
+ *  length when that was already shorter, so the slide never runs against `delta`. */
 export function moveUnits(weeks: number[], from: number, to: number, delta: number, step = 0.5): number[] {
   const out = weeks.slice()
   if (from <= 0 || from > to || to >= weeks.length) return out
   const hasNext = to + 1 < weeks.length
-  let d = Math.max(half(delta, step), step - weeks[from - 1])
-  if (hasNext) d = Math.min(d, weeks[to + 1] - step)
+  let d = Math.max(half(delta, step), floorOf(weeks[from - 1], step) - weeks[from - 1])
+  if (hasNext) d = Math.min(d, weeks[to + 1] - floorOf(weeks[to + 1], step))
   out[from - 1] = weeks[from - 1] + d
   if (hasNext) out[to + 1] = weeks[to + 1] - d
   return out
