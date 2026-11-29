@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { changedWeeks, columnOfTeaching, moveBoundary, moveUnits, spreadEvenly, teachingAtColumn } from '../yearPlan'
+import { barSlack, changedWeeks, columnOfTeaching, growBar, moveBoundary, moveUnits, shareChange, slideBar, snapDelta, spreadEvenly, teachingAtColumn, tradeBars } from '../yearPlan'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -365,5 +365,70 @@ describe('novel chapters', () => {
     expect(sectionKey('Week 1 · Ch 1 Pack')).toBe('other')
     expect(sectionKey('Ch 2 · Watch')).toBe('other')
     expect(sectionKey('M4 W1 · Being a Good Friend')).toBe('M4')
+  })
+})
+
+describe('Class plans bars: each edge moves one thing', () => {
+  const ends = (w: number[]) => w.reduce<number[]>((a, x) => [...a, (a[a.length - 1] ?? 0) + x], [])
+  it('shares a bar’s change a step at a time, from the edge, and stops at its floors', () => {
+    expect(shareChange([2, 2, 2], 2, 1, 'end')).toEqual([2, 3, 3])
+    expect(shareChange([2, 2, 2], 2, 1, 'start')).toEqual([3, 3, 2])
+    expect(shareChange([2, 2, 2], -4, 1)).toEqual([1, 1, 1])
+    expect(shareChange([1, 0.5, 1], -1, 1)).toEqual([1, 0.5, 1])
+    expect(shareChange([1, 1], -1, { step: 1, min: 0.5 })).toEqual([0.5, 0.5])
+    expect(shareChange([2, 2], 1.5, 1)).toEqual([2, 3.5])
+    expect(barSlack([3, 1, 0.5], 1)).toBe(2)
+  })
+  it('trades time between a bar and the next one only: the total and every later bar stay put', () => {
+    const w = [2, 2, 2, 2]
+    const right = tradeBars(w, [1, 1], [2, 2], 1)
+    expect(right).toEqual([2, 3, 1, 2])
+    expect(sum(right)).toBe(sum(w))
+    expect(ends(right).slice(2)).toEqual(ends(w).slice(2))
+    expect(tradeBars(w, [1, 1], [2, 2], -1)).toEqual([2, 1, 3, 2])
+    // A module of stories (half weeks) next to another: each shares its change.
+    const m = tradeBars([1, 1, 1, 1, 1, 1, 3], [0, 2], [3, 5], 1, 0.5, 0.5)
+    expect(m).toEqual([1, 1.5, 1.5, 0.5, 0.5, 1, 3])
+    expect(m[6]).toBe(3)
+    expect(sum(m.slice(0, 6))).toBe(6)
+  })
+  it('stops a trade where a bar is down to one step (or its own shorter length)', () => {
+    expect(tradeBars([2, 2, 2], [0, 0], [1, 1], 5)).toEqual([3, 1, 2])
+    expect(tradeBars([2, 2, 2], [0, 0], [1, 1], -5)).toEqual([1, 3, 2])
+    expect(tradeBars([2, 0.5, 2], [0, 0], [1, 1], 1)).toEqual([2, 0.5, 2])
+  })
+  it('end grip: only the last bar changes length; the others keep their length and place', () => {
+    const w = [2, 2, 2, 1, 1, 1]
+    const g = growBar(w, [3, 5], 3, 1)
+    expect(g).toEqual([2, 2, 2, 2, 2, 2])
+    expect(g.slice(0, 3)).toEqual(w.slice(0, 3))
+    expect(growBar(w, [3, 5], -2, 1)).toEqual(w)
+    expect(growBar([3, 3, 3], [2, 2], -5, 1)).toEqual([3, 3, 1])
+    // Where the class is (lo) inside the last bar: only units from it change.
+    expect(growBar([2, 2, 2], [0, 2], 2, 1, 2)).toEqual([2, 2, 4])
+  })
+  it('slides a bar keeping its length: the bar before fills and the bar after gives the time, so later bars stay put', () => {
+    const w = [2, 2, 2, 2, 2]
+    const s = slideBar(w, [0, 0], [1, 2], [3, 3], 1)
+    expect(s).toEqual([3, 2, 2, 1, 2])
+    expect(s.slice(1, 3)).toEqual([2, 2])
+    expect(ends(s).slice(3)).toEqual(ends(w).slice(3))
+    expect(slideBar(w, [0, 0], [1, 2], [3, 3], -5)).toEqual([1, 2, 2, 3, 2])
+    expect(slideBar(w, [0, 0], [1, 2], [3, 3], 5)).toEqual([3, 2, 2, 1, 2])
+    // A section before (several units) shares its change.
+    expect(slideBar([1, 1, 1, 2, 3], [0, 2], [3, 3], [4, 4], 2, { step: 1, min: 0.5 }, 1)).toEqual([1, 2, 2, 2, 1])
+    // The last bar: the book's end moves. The first bar does not slide.
+    expect(slideBar(w, [0, 3], [4, 4], null, 2)).toEqual([2, 2, 3, 3, 2])
+    expect(slideBar(w, null, [0, 0], [1, 1], 2)).toEqual(w)
+  })
+  it('snaps an edge exactly onto the semester break from either side, within three quarters of a week', () => {
+    expect(snapDelta(14.5, 2.7, [17])).toBe(2.5)
+    expect(snapDelta(19.5, -2.1, [17])).toBe(-2.5)
+    expect(snapDelta(14, 2.3, [17])).toBe(3)
+    expect(snapDelta(14, 2.2, [17])).toBe(2)
+    expect(snapDelta(14, 3.6, [17])).toBe(3)
+    expect(snapDelta(14, 3.8, [17])).toBe(4)
+    expect(snapDelta([10, 12.5], 4.2, [17])).toBe(4.5)
+    expect(snapDelta(14, 2.3, [Infinity])).toBe(2)
   })
 })

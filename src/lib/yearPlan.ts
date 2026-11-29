@@ -52,6 +52,109 @@ export function moveUnits(weeks: number[], from: number, to: number, delta: numb
   return out
 }
 
+// ─── Class plans bars: each edge moves one thing ───────────────────────────
+// A bar is a unit, or a run of units drawn as one (an Into Reading module, a
+// phonics section in Year view), given as [from, to]. Dragging the line between
+// two bars trades time between those two; sliding a bar trades it between the
+// bars either side; only the book's end grip changes the book's length, and only
+// its last bar's. Every other bar keeps its length and place.
+
+/** How a bar's units take a change: in `step`s, none below `min` (or below its own length when it was already shorter). A number is both. */
+export type Grain = number | { step: number; min: number }
+const grainOf = (g: Grain) => typeof g === 'number' ? { step: g, min: g } : g
+const EPS = 1e-9
+const tidy = (x: number) => Math.round(x * 1e6) / 1e6
+
+/** How many weeks a bar's units can give before each is at its floor. */
+export function barSlack(ws: number[], g: Grain): number {
+  const { min } = grainOf(g)
+  return ws.reduce((a, w) => a + Math.max(0, w - floorOf(w, min)), 0)
+}
+
+/** A change of `delta` weeks shared over a bar's units: a step at a time, round the units starting at the one by the moved edge (`near`), so it is spread evenly;
+ *  a part of a step (an edge snapped to the semester break) goes to the unit by the edge. A shrink stops when every unit is at its floor (barSlack). */
+export function shareChange(ws: number[], delta: number, g: Grain, near: 'start' | 'end' = 'end'): number[] {
+  const { step, min } = grainOf(g)
+  const out = ws.slice(), k = out.length
+  if (!k || Math.abs(delta) < EPS) return out
+  const order = Array.from({ length: k }, (_, i) => near === 'end' ? k - 1 - i : i)
+  if (delta > 0) {
+    const whole = Math.floor(delta / step + EPS)
+    for (let n = 0; n < whole; n++) out[order[n % k]] += step
+    const rest = delta - whole * step
+    if (rest > EPS) out[order[0]] += rest
+    return out.map(tidy)
+  }
+  const fl = ws.map(w => floorOf(w, min))
+  let rest = Math.min(-delta, barSlack(ws, g))
+  // Whole steps first, round the units; then what is left from whatever the units can still give, nearest the edge first.
+  for (let moved = true; moved && rest >= step - EPS;) {
+    moved = false
+    for (const i of order) {
+      if (rest < step - EPS) break
+      if (out[i] - step >= fl[i] - EPS) { out[i] -= step; rest -= step; moved = true }
+    }
+  }
+  for (const i of order) { if (rest <= EPS) break; const t = Math.min(rest, out[i] - fl[i]); if (t > EPS) { out[i] -= t; rest -= t } }
+  return out.map(tidy)
+}
+
+const okRange = (r: [number, number] | null | undefined, n: number): r is [number, number] => !!r && r[0] >= 0 && r[0] <= r[1] && r[1] < n
+const put = (out: number[], from: number, part: number[]) => { part.forEach((x, i) => { out[from + i] = x }) }
+
+/** The line between bar `a` and the next bar `b`, moved `delta` weeks: `a` gets longer and `b` shorter (or the other way), each bar's units sharing their change
+ *  (stepA, stepB). The book's length, `b`'s end and every bar after stay put. Neither bar goes below its floors, so the trade stops there. */
+export function tradeBars(weeks: number[], a: [number, number], b: [number, number], delta: number, stepA: Grain = 1, stepB: Grain = stepA): number[] {
+  const out = weeks.slice()
+  if (!okRange(a, weeks.length) || !okRange(b, weeks.length) || a[1] >= b[0]) return out
+  const A = weeks.slice(a[0], a[1] + 1), B = weeks.slice(b[0], b[1] + 1)
+  const d = delta > 0 ? Math.min(delta, barSlack(B, stepB)) : -Math.min(-delta, barSlack(A, stepA))
+  if (Math.abs(d) < EPS) return out
+  put(out, a[0], shareChange(A, d, stepA, 'end'))
+  put(out, b[0], shareChange(B, -d, stepB, 'start'))
+  return out
+}
+
+/** A bar's end moved `delta` weeks (the book's end grip on its last bar): only its units change, sharing the change; units before `lo` (where the class has been) keep theirs.
+ *  A shrink stops at the units' floors. */
+export function growBar(weeks: number[], bar: [number, number], delta: number, step: Grain = 1, lo = 0): number[] {
+  const out = weeks.slice()
+  if (!okRange(bar, weeks.length)) return out
+  const f = Math.max(bar[0], lo)
+  if (f > bar[1]) return out
+  put(out, f, shareChange(weeks.slice(f, bar[1] + 1), delta, step, 'end'))
+  return out
+}
+
+/** Bar `bar` slid `delta` weeks, keeping its length: the bar before (`prev`) grows or shrinks to fill, and the bar after (`next`) gives the time back or takes it,
+ *  so the bars after stay where they are. With no bar after, the book's end moves. With no bar before, nothing slides (the first bar is where the book starts).
+ *  The slide stops where `prev` (sliding back) or `next` (sliding on) is at its floors. */
+export function slideBar(weeks: number[], prev: [number, number] | null, bar: [number, number], next: [number, number] | null, delta: number, stepPrev: Grain = 1, stepNext: Grain = stepPrev): number[] {
+  const out = weeks.slice(), n = weeks.length
+  if (!okRange(prev, n) || !okRange(bar, n) || prev[1] >= bar[0]) return out
+  const hasNext = okRange(next, n) && next[0] > bar[1]
+  const P = weeks.slice(prev[0], prev[1] + 1), X = hasNext ? weeks.slice(next![0], next![1] + 1) : []
+  let d = delta < 0 ? -Math.min(-delta, barSlack(P, stepPrev)) : delta
+  if (hasNext && d > 0) d = Math.min(d, barSlack(X, stepNext))
+  if (Math.abs(d) < EPS) return out
+  put(out, prev[0], shareChange(P, d, stepPrev, 'end'))
+  if (hasNext) put(out, next![0], shareChange(X, -d, stepNext, 'start'))
+  return out
+}
+
+/** How far a drag moves an edge: whole weeks (`dt` rounded), unless the edge (any of `edge0`, in teaching weeks) comes within `within` weeks of a target
+ *  (the semester break, the term end), when it lands exactly on it, from either side. The closest edge and target win. */
+export function snapDelta(edge0: number | number[], dt: number, targets: number[], within = 0.75): number {
+  const edges = Array.isArray(edge0) ? edge0 : [edge0]
+  let best: number | null = null, gap = Infinity
+  for (const e of edges) for (const t of targets) {
+    if (!Number.isFinite(t) || !Number.isFinite(e)) continue
+    const g = Math.abs(e + dt - t)
+    if (g <= within + EPS && g < gap - EPS) { gap = g; best = tidy(t - e) }
+  }
+  return best ?? Math.round(dt)
+}
+
 /** A position across the view's columns (0 is the left edge of column 1) as teaching weeks gone by: holiday columns count for nothing. */
 export function teachingAtColumn(pos: number, holidays: Set<number>, n: number): number {
   const p = Math.min(Math.max(0, pos), n)
