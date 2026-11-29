@@ -5,6 +5,7 @@ import { logActivity } from '@/lib/activity'
 import { insertInBookOrder, parseParts } from '@/lib/classPlan'
 import { saveBook, saveSeries, saveUnit, saveObjective } from '@/lib/curriculumData'
 import { norm } from '@/lib/planLinks'
+import { pacingRestorePlan, restoreIsEmpty, type PacingRowLike, type PacingSnapshot } from '@/lib/pacingUndo'
 import type { CurriculumBook, CurriculumSeries, CurriculumUnit, Strand } from '@/lib/curriculumCore'
 import { type CurriculumPacing, type CurriculumPlacement, type SemesterLike, type Term, type UnitDone } from '@/lib/curriculumPacing'
 
@@ -224,6 +225,66 @@ export async function patchMasterRows(patches: { id: string; weeks: number }[], 
   }
   if (patches.length) logActivity('edited', `Pacing: ${label}`, { key: label, path: PATH })
   return null
+}
+
+/**
+ * Undo on the Class plans: puts a snapshot of books' plan rows back (see pacingUndo.ts). The rows are read fresh, then the
+ * change's own added rows come off, rows taken off go back in with their old id, order, weeks and review, and changed rows
+ * get their old weeks, review and order.
+ */
+export async function restorePacing(snap: PacingSnapshot, label: string): Promise<string | null> {
+  if (!snap.placementIds.length) return null
+  const read = (cols: string) => supabase.from('curriculum_pacing').select(cols).in('placement_id', snap.placementIds).eq('owner', 'master')
+  let r = await read(`${PACING_COLS}, review_weeks`)
+  const hasReview = !missingReview(r.error?.message)
+  if (!hasReview) r = await read(PACING_COLS)
+  if (r.error) return r.error.message
+  const now = ((r.data || []) as any[]).map(x => ({ ...x, weeks: Number(x.weeks), review_weeks: Number(x.review_weeks) || 0 })) as PacingRowLike[]
+  const plan = pacingRestorePlan(snap, now)
+  if (restoreIsEmpty(plan)) return null
+  if (plan.remove.length) {
+    const { error } = await supabase.from('curriculum_pacing').delete().in('id', plan.remove)
+    if (error) return error.message
+  }
+  if (plan.insert.length) {
+    const rows = plan.insert.map(x => ({ id: x.id, placement_id: x.placement_id, unit_id: x.unit_id, sort_order: x.sort_order, weeks: x.weeks, owner: 'master', ...(hasReview ? { review_weeks: Number(x.review_weeks) || 0 } : {}), ...(x.created_at ? { created_at: x.created_at } : {}) }))
+    const { error } = await supabase.from('curriculum_pacing').insert(rows)
+    if (error) return error.message
+  }
+  const at = new Date().toISOString()
+  const results = await Promise.all(plan.patch.map(x => supabase.from('curriculum_pacing').update({ weeks: x.weeks, sort_order: x.sort_order, ...(hasReview ? { review_weeks: x.review_weeks } : {}), updated_at: at }).eq('id', x.id)))
+  const err = results.find(x => x.error)?.error
+  if (err) return err.message
+  logActivity('edited', `Pacing: undid ${label}`, { path: PATH })
+  return null
+}
+
+/**
+ * The Undo toast after a saving change on the Class plans: `message` with an Undo that puts the snapshot back, then reloads.
+ * One level: a later toast replaces this one, and its own snapshot is the rows after this change.
+ */
+export function offerPacingUndo(o: {
+  message: string; snap: PacingSnapshot; label: string; ko: boolean
+  showToast: (message: string, opts?: { tone?: 'error' | 'info'; action?: { label: string; onClick: () => void } }) => void
+  reload: () => Promise<void>; busy?: (on: boolean) => void
+}) {
+  let used = false
+  o.showToast(o.message, {
+    tone: 'info',
+    action: {
+      label: o.ko ? '되돌리기' : 'Undo',
+      onClick: async () => {
+        if (used) return
+        used = true
+        o.busy?.(true)
+        try {
+          const err = await restorePacing(o.snap, o.label)
+          await o.reload()
+          o.showToast(err ? (o.ko ? `되돌리지 못했습니다: ${err}` : `Could not undo: ${err}`) : (o.ko ? '되돌렸습니다' : 'Undone: the plan is back as it was'), { tone: err ? 'error' : 'info' })
+        } finally { o.busy?.(false) }
+      },
+    },
+  })
 }
 
 /** Copies a class and grade's placements and pacing to another grade, class or year, skipping any already there. */

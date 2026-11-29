@@ -107,15 +107,21 @@ export function sparseWeekCols(weekNo: (number | null)[], every: number): number
 /** The term end is a hard stop: how many weeks book `index` of a line (books in drawn order) can still grow before it, or a book after it, runs past its own
  *  term's end (`termEnd`; Infinity when it has none). A gap before a later book absorbs that much growth first; cut books are skipped. Negative when one is already over. */
 export function lineRoom(books: { start: number; end: number; termEnd: number; cut?: boolean }[], index: number): number {
+  return lineStop(books, index).room
+}
+
+/** lineRoom, and which book's term end it is (`by`, an index into `books`): the stop a drag is held at, for "Stopped at the end of Spring". */
+export function lineStop(books: { start: number; end: number; termEnd: number; cut?: boolean }[], index: number): { room: number; by: number } {
   const me = books[index]
-  if (!me) return Infinity
-  let room = me.termEnd - me.end, gaps = 0, prevEnd = me.end
+  if (!me) return { room: Infinity, by: -1 }
+  let room = me.termEnd - me.end, by = index, gaps = 0, prevEnd = me.end
   for (let j = index + 1; j < books.length; j++) {
     const b = books[j]
     if (b.cut) continue
     gaps += Math.max(0, b.start - prevEnd)
-    room = Math.min(room, b.termEnd - b.end + gaps)
+    const r = b.termEnd - b.end + gaps
+    if (r < room) { room = r; by = j }
     prevEnd = b.end
   }
-  return room
+  return { room, by }
 }

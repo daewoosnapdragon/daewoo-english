@@ -9,8 +9,8 @@ import { STRANDS, STRAND_LABEL, bookName, bookTone, isOwnSeries, shownBookName, 
 import { TERM_LABEL, academicYears, addDays, aimWeek, mondayOf, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { schoolWeekLabels, stretchModule } from '@/lib/classDrift'
 import { changedWeeks, classKey, columnOfTeaching, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels, withinRoom } from '@/lib/yearPlan'
-import { followOnStarts, hasSections, lineRoom, monthLabelCols, othersOnBook, sectionRuns, sparseWeekCols, zoomWindow } from '@/lib/classPlan'
-import { MY_UNITS, patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
+import { followOnStarts, hasSections, lineStop, monthLabelCols, othersOnBook, sectionRuns, sparseWeekCols, zoomWindow } from '@/lib/classPlan'
+import { MY_UNITS, offerPacingUndo, patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
 import { useClassDrift, type Hol } from './useClassDrift'
@@ -73,8 +73,8 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).map(w => /^
  *  `w0` is the book's weeks as drawn (re-anchored when the class has moved). `k`: the first unit an end drag spreads over, the unit before a line, or the first unit slid;
  *  `to`: the last unit slid, or a module's last story for the line after it. `anth`: an Into Reading book, whose stories may stay in half weeks.
  *  `group`: the bar is a module, or a section drawn as one bar in Year view: the line after it stretches all its units evenly, and sliding it moves the ones after along.
- *  `room`: how far the book may grow before it (or a book after it on its line) runs past its term's end; `over`: how far the book already runs past its own. */
-interface Drag { plId: string; kind: 'end' | 'div' | 'move'; k: number; to?: number; w0: number[]; grade: number; x0: number; col0: number; width: number; wc: number; anth: boolean; group: boolean; room: number; over: number }
+ *  `room`: how far the book may grow before it (or a book after it on its line) runs past its term's end, and `stopBy` that book; `over`: how far the book already runs past its own. */
+interface Drag { plId: string; kind: 'end' | 'div' | 'move'; k: number; to?: number; w0: number[]; grade: number; x0: number; col0: number; width: number; wc: number; anth: boolean; group: boolean; room: number; stopBy: string; over: number }
 /** A bar: a unit, a module of an anthology, or (Year view) a section of a phonics book. `labels` longest first; bars of one `kind` (Unit n, SL n) take the same form across a row. */
 interface Seg { key: string; labels: string[]; kind: 'free' | 'unit' | 'sl' | 'mod' | 'sec'; alt: boolean; title: string; from: number; to: number }
 type Row = { key: string; grade: number; strand: Strand }
@@ -237,9 +237,13 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     return () => ro.disconnect()
   })
   const fontPx = 11 * (typeof document !== 'undefined' ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ts')) || 1) : 1)
-  const setReview = async (patches: { id: string; review_weeks: number }[], what: string) => {
+  /** Undo after a saving change: the toast puts the book's rows back as they were before it (one level). */
+  const snapOf = (plId: string) => ({ rows: masterRows(p.pacing, plId).map(r => ({ ...r })), placementIds: [plId] })
+  const undoToast = (snap: ReturnType<typeof snapOf>, name: string, label: string) => offerPacingUndo({ message: ko ? `${name}: 계획을 저장했습니다` : `${name}: plan saved`, snap, label, ko, showToast, reload: p.reload, busy: setSaving })
+  const setReview = async (patches: { id: string; review_weeks: number }[], what: string, pl?: CurriculumPlacement) => {
     setRvPop(null); setSaving(true)
-    if (!fail(await setReviewWeeks(patches, what))) await p.reload()
+    const snap = pl ? snapOf(pl.id) : null
+    if (!fail(await setReviewWeeks(patches, what))) { await p.reload(); if (snap && pl) undoToast(snap, labelOf(pl), `review weeks in ${what}`) }
     setSaving(false)
   }
   // A book's rows in plan order, read once per render (every line's drawing asks for them several times).
@@ -262,8 +266,9 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     const patches = changedWeeks(rowsOf(pl.id), next)
     if (!patches.length) { if (draftRef.current?.id === pl.id) setDraft(null); return }
     setSaving(true)
-    const err = await patchMasterRows(patches, `${labelOf(pl)} · ${pl.english_class} G${pl.grade} ${what}`)
-    if (!fail(err)) await p.reload()
+    const snap = snapOf(pl.id), label = `${labelOf(pl)} · ${pl.english_class} G${pl.grade} ${what}`
+    const err = await patchMasterRows(patches, label)
+    if (!fail(err)) { await p.reload(); undoToast(snap, labelOf(pl), label) }
     if (draftRef.current?.id === pl.id) setDraft(null)
     setSaving(false)
   }
@@ -275,20 +280,29 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const stopColOf = (pl: CurriculumPlacement) => { const h = hol[pl.grade], t = termEndOf(pl); return h && t < Infinity ? Math.min(N, edgeR(t, h)) : N }
   /** The term end is a hard stop: how many weeks this book can still grow before it, or a book after it on its line, would run past its own term's end
    *  (a gap before a later book takes up growth first; books cut by where the class is are skipped). */
-  const roomFor = (pl: CurriculumPlacement) => {
-    if (!hol[pl.grade]) return Infinity
+  const stopFor = (pl: CurriculumPlacement): { room: number; by: string } => {
+    if (!hol[pl.grade]) return { room: Infinity, by: pl.id }
     const line = Array.from(drawnOn(pl.grade, strandOf(pl)))
     const i = line.findIndex(([id]) => id === pl.id)
-    if (i < 0) return Infinity
-    return lineRoom(line.map(([id, d]) => {
+    if (i < 0) return { room: Infinity, by: pl.id }
+    const st = lineStop(line.map(([id, d]) => {
       const b = p.placements.find(x => x.id === id)
       return { start: d.start, end: d.start + sumOf(d.weeks) + sumOf(d.reviews), termEnd: b ? termEndOf(b) : Infinity, cut: d.cut }
     }), i)
+    return { room: st.room, by: line[st.by]?.[0] ?? pl.id }
+  }
+  const roomFor = (pl: CurriculumPlacement) => stopFor(pl).room
+  /** "Stopped at the end of Spring (Jul 10)": the term end a book (or the one after it on its line, `by`) is held at. */
+  const stoppedText = (byId: string) => {
+    const b = p.placements.find(x => x.id === byId), h = b ? hol[b.grade] : undefined
+    if (!b || !h) return ''
+    const t = termEndOf(b), when = t < Infinity ? ` (${whenEnds(t, h)})` : ''
+    return ko ? `${b.term === 'spring' ? '봄 학기' : b.term === 'fall' ? '가을 학기' : '한 해'} 끝에서 멈춤${when}` : `Stopped at the end of ${b.term === 'spring' ? 'Spring' : b.term === 'fall' ? 'Fall' : 'the year'}${when}`
   }
   /** A book's end stretched to `total` weeks from unit `lo` on (the units before keep theirs): whole weeks per unit, an Into Reading story may be half a week. */
   const stretchFrom = (w0: number[], lo: number, total: number, anth: boolean) => [...w0.slice(0, lo), ...spreadEvenly(Math.round(total), w0.length - lo, anth ? 0.5 : 1, w0.slice(lo))]
   /** Starts a drag on a book's end or a unit line, measured against the book's own lane. */
-  const startDrag = (e: React.PointerEvent, d: Omit<Drag, 'x0' | 'width' | 'wc' | 'room' | 'over'>) => {
+  const startDrag = (e: React.PointerEvent, d: Omit<Drag, 'x0' | 'width' | 'wc' | 'room' | 'stopBy' | 'over'>) => {
     if (!canEdit || saving) return
     e.preventDefault()
     const track = (e.currentTarget as HTMLElement).closest('[data-track]') as HTMLElement | null
@@ -297,11 +311,15 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     const pl = p.placements.find(x => x.id === d.plId)
     const dr = pl ? drawnOf(pl) : null
     const over = pl && dr ? Math.max(0, dr.start + sumOf(dr.weeks) + sumOf(dr.reviews) - termEndOf(pl)) : 0
-    setDrag({ ...d, x0: e.clientX, width: r.width, wc: WC, room: pl ? roomFor(pl) : Infinity, over })
+    const st = pl ? stopFor(pl) : { room: Infinity, by: d.plId }
+    setDrag({ ...d, x0: e.clientX, width: r.width, wc: WC, room: st.room, stopBy: st.by, over })
+    setHeld(false)
     if (d.kind !== 'move') setTip({ x: e.clientX, y: e.clientY, pl: d.plId })
   }
   // A unit bar is dragged to slide it and clicked to open its review menu; the click that ends a slide opens nothing.
   const slid = useRef(false)
+  // The drag is held against the term-end stop: the readout says where it stopped.
+  const [held, setHeld] = useState(false)
 
   useEffect(() => {
     if (!drag) return
@@ -335,11 +353,12 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       }
       // The end of the term is a hard stop: a move that would push this book, or one after it on its line, past its term goes only as far as fits.
       const next = withinRoom(make, d, drag.w0, drag.room)
+      setHeld(d !== 0 && sumOf(make(d)) - sumOf(drag.w0) > Math.max(0, drag.room) + 1e-9)
       setDraft({ id: drag.plId, weeks: next })
       setTip({ x: e.clientX, y: e.clientY, pl: drag.plId })
     }
     const up = () => {
-      setDrag(null); setTip(null)
+      setDrag(null); setTip(null); setHeld(false)
       const d = draftRef.current
       if (drag.kind === 'move' && d && d.id === drag.plId) { slid.current = true; setTimeout(() => { slid.current = false }, 0) }
       if (!pl || !d || d.id !== pl.id) return
@@ -489,8 +508,10 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       const startCol = edgeL(shift, h), endCol = Math.min(N, edgeR(shift + total, h)), termEnd = Math.min(N, edgeR(termEndT, h))
       // The end of the term is a hard stop: nothing is drawn past it.
       const stopCol = length > 0 ? termEnd : N
-      // Units that start at or after the term's end are not drawn; the end grip says how many.
-      const hidden = length > 0 ? w.filter((x, k) => x > 1e-9 && edgeL(shift + at[k], h) >= stopCol - 1e-9).length : 0
+      // Units that start at or after the term's end are not drawn; a tag at the term's edge says how many (hover names them).
+      const hiddenAt = length > 0 ? w.flatMap((x, k) => x > 1e-9 && edgeL(shift + at[k], h) >= stopCol - 1e-9 ? [k] : []) : []
+      const hidden = hiddenAt.length
+      const hiddenNames = hiddenAt.map(k => { const u = p.units.find(uu => uu.id === rowsP[k]?.unit_id); return u ? sp(unitLabels(u.title, seriesOf(b)?.strand === 'phonics')[0]) : `#${k + 1}` })
       const sug2 = suggestedOf(pl.id) + sumOf(rowsP.map(reviewOf)), sugEnd = Math.min(N, edgeR(shift + sug2, h))
       const anthology = seriesOf(b)?.kind === 'anthology'
       const aim = aimOf(pl, shift, total)
@@ -500,7 +521,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       const lo = an ? an.index : 0
       // A book cut where the next one on its line starts (the class has moved on) is drawn from that, so it is not dragged.
       const drags = canEdit && !dr.cut
-      return { pl, b, tone, w, segs, rowsP, rv, at, spans, shift, total, startCol, endCol: Math.min(endCol, stopCol), stopCol, hidden, sug2, sugEnd, anthology, aim, planned, lo, drags }
+      return { pl, b, tone, w, segs, rowsP, rv, at, spans, shift, total, startCol, endCol: Math.min(endCol, stopCol), stopCol, hidden, hiddenNames, sug2, sugEnd, anthology, aim, planned, lo, drags }
     })
     // Labels: the longest form that fits each bar; numbered bars of one kind all take the same form.
     const room = (L: number, R: number) => tl ? barH - 14 : (R - L) / WC * trackW - 10
@@ -552,7 +573,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   const lab = pickLabel([ko ? '복습' : 'Review', 'R'], room(L, R), t => textWidth(t, fontPx))
                   return (
                     <button key={'rv' + k} disabled={!canEdit} onClick={e => reviewMenu(e, k, name)} title={`${ko ? '복습' : 'Review'}: ${name} · ${num(x)} wk${canEdit ? (ko ? ' · 눌러서 바꾸거나 지우기 (Delete 키)' : ' · click to change or remove it (or press Delete)') : ''}`}
-                      onKeyDown={e => { if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit && !saving) { e.preventDefault(); void setReview([{ id: rowsP[k].id, review_weeks: 0 }], `${labelOf(pl)} · ${pl.english_class} G${pl.grade}`) } }}
+                      onKeyDown={e => { if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit && !saving) { e.preventDefault(); void setReview([{ id: rowsP[k].id, review_weeks: 0 }], `${labelOf(pl)} · ${pl.english_class} G${pl.grade}`, pl) } }}
                       className={`${barCls} ${canEdit ? 'cursor-pointer' : 'cursor-default'}`}
                       style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, height: barH, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}`, backgroundImage: `repeating-linear-gradient(135deg, ${tone.alt} 0 5px, ${tone.fill} 5px 10px)` }}>
                       {textWidth(lab, fontPx) <= room(L, R) + 4 ? lab : ''}
@@ -569,6 +590,13 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
           const { pl, tone, w, segs, rowsP, rv, at, spans, shift, total, endCol, anthology, lo, drags } = it
           return (
             <Fragment key={pl.id}>
+              {/* Units that start at or after the term end (the hard stop): a tag on the book's end, at the term's edge; hover lists them. */}
+              {it.hidden > 0 && inWin(it.stopCol) && (
+                <span title={`${ko ? '학기 끝 전에 들어가지 않는 단원' : 'Units that don’t fit before the term ends'}: ${it.hiddenNames.join(' · ')}`}
+                  className="absolute top-0 -translate-x-full -ml-2 z-[4] rounded-sm bg-warn-soft text-warn border border-warn/40 px-1 text-[length:calc(11px*var(--ts))] font-semibold leading-[13px] whitespace-nowrap cursor-help" style={{ left: pos(it.stopCol) }}>
+                  {ko ? `+${it.hidden}개 단원 안 들어감` : `+${it.hidden} ${it.hidden === 1 ? 'unit doesn’t' : 'units don’t'} fit`}
+                </span>
+              )}
               {pins.filter(pn => inWin(pn.col)).map(pn => { const tag = tagAt(segs, spans, shift, h, pn.col, it.stopCol); return tag ? <span key={pn.label} title={`${pn.label}: ${tag === '✓' ? (ko ? '끝남' : 'finished') : tag}`} className="absolute top-0 -translate-x-1/2 z-[3] rounded-sm bg-ink text-paper px-1 text-[length:calc(11px*var(--ts))] font-semibold leading-[14px] whitespace-nowrap pointer-events-none max-w-[110px] truncate" style={{ left: pos(pn.col) }}>{tag}</span> : null })}
               {drags && rowsP.length > 1 && segs.map(sg => {
                 // The line after each unit (or module) but the last; from where the class is on, so the lines before it (and its start) stay put.
@@ -597,7 +625,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     const now = sumOf(w.slice(lo)) - (e.key === 'ArrowLeft' ? past : 0)
                     const next = stretchFrom(w, lo, e.key === 'ArrowRight' ? Math.floor(now + 1e-9) + 1 : Math.max(0, Math.ceil(now - 1e-9) - 1), anthology)
                     // The end of the term is a hard stop.
-                    if (sumOf(next) - sumOf(w) > Math.max(0, roomFor(pl)) + 1e-9) return
+                    const st = stopFor(pl)
+                    if (sumOf(next) - sumOf(w) > Math.max(0, st.room) + 1e-9) { showToast(stoppedText(st.by)); return }
                     void save(pl, toSave(pl, next), 'stretched on the class plan')
                   }}
                   className="absolute top-[10px] w-[14px] -ml-[7px] cursor-ew-resize z-[5] flex items-center justify-center touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" style={{ left: pos(endCol), height: barH + 10 }}>
@@ -849,6 +878,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
           <div className="fixed z-[90] pointer-events-none rounded bg-ink text-paper px-3 py-2 text-[length:calc(12px*var(--ts))] leading-snug shadow-lg tabular-nums max-w-[320px]"
             style={{ left: Math.min(tip.x + 16, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 330), top: Math.max(8, tip.y - 140) }}>
             <b>{labelOf(pl)}</b> · {num(total)} {ko ? '주' : 'wk'}<br />
+            {held && drag && <><b className="text-warn-soft">{stoppedText(drag.stopBy)}</b><br /></>}
             {drag?.kind === 'move' ? <>{segName(drag.k)} {ko ? '시작:' : 'starts after'} {whenEnds(shift + sumOf(spans.slice(0, drag.k)), h)} · {drag.group ? (ko ? '뒤 단원은 함께 이동' : 'the rest move along') : (ko ? '뒤 단원은 그대로' : 'the units after stay put')}<br /></> : drag?.kind === 'div' ? <>{segName(drag.k)}: {num(sumOf(w.slice(drag.k, (drag.to ?? drag.k) + 1)))} {ko ? '주' : 'wk'} · {ko ? '뒤 단원은 함께 이동' : 'the rest move along'}<br /></> : <>≈ {num(total / Math.max(1, w.length))} {ko ? '주/단원' : 'wk each'}<br /></>}
             {segName(mid - 1)} {ko ? '끝:' : 'done by'} {whenEnds(shift + sumOf(spans.slice(0, mid - 1)) + w[mid - 1], h)} · {ko ? '끝나는 날:' : 'finishes'} {whenEnds(shift + total, h)}<br />
             {pins.map(pn => { const tag = tagAt(segs, spans, shift, h, pn.col, stopColOf(pl)); return tag ? <span key={pn.label}>{pn.label}: {tag === '✓' ? (ko ? '끝남' : 'finished') : tag}<br /></span> : null })}
@@ -860,15 +890,15 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
         const pl = mine.find(x => x.id === rvPop.plId)
         if (!pl) return null
         const rowsP = rowsOf(pl.id), ends = sectionEnds(rowsP, p.units), name = labelOf(pl)
-        const opt = (wk: number, text: string) => <button key={wk} onClick={() => setReview([{ id: rvPop.rowId, review_weeks: wk }], `${name} · ${pl.english_class} G${pl.grade}`)} aria-pressed={rvPop.now === wk} className={`h-7 px-2.5 rounded border text-[length:calc(12px*var(--ts))] ${rvPop.now === wk ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:text-ink'}`}>{text}</button>
+        const opt = (wk: number, text: string) => <button key={wk} onClick={() => setReview([{ id: rvPop.rowId, review_weeks: wk }], `${name} · ${pl.english_class} G${pl.grade}`, pl)} aria-pressed={rvPop.now === wk} className={`h-7 px-2.5 rounded border text-[length:calc(12px*var(--ts))] ${rvPop.now === wk ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:text-ink'}`}>{text}</button>
         const allSet = ends.length > 0 && ends.every(id => reviewOf(rowsP.find(r => r.id === id)!) > 0)
         return (
           <div data-pop role="dialog" aria-label={ko ? '복습 주' : 'Review weeks'} className="fixed z-[95] rounded border border-rule-2 bg-surface shadow-lg p-3 flex flex-col gap-2 w-[280px]"
             style={{ left: Math.max(8, Math.min(rvPop.x - 140, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 290)), top: Math.min(rvPop.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150) }}>
             <p className="m-0 text-[length:calc(12.5px*var(--ts))] text-ink">{ko ? '이 단원 뒤 복습:' : 'Review after'} <b>{rvPop.label}</b></p>
             <div className="flex gap-1.5 flex-wrap">{opt(0, ko ? '없음' : 'None')}{opt(0.5, ko ? '½주' : '½ wk')}{opt(1, ko ? '1주' : '1 wk')}{opt(2, ko ? '2주' : '2 wk')}</div>
-            {rvPop.now > 0 && <button onClick={() => setReview([{ id: rvPop.rowId, review_weeks: 0 }], `${name} · ${pl.english_class} G${pl.grade}`)} className="self-start inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline"><Trash2 size={12} />{ko ? '이 복습 지우기' : 'Remove this review block'}</button>}
-            {ends.length > 0 && <button onClick={() => setReview(ends.map(id => ({ id, review_weeks: allSet ? 0 : 1 })), `${name} · ${pl.english_class} G${pl.grade}`)} className="self-start text-[length:calc(12px*var(--ts))] text-accent hover:underline">
+            {rvPop.now > 0 && <button onClick={() => setReview([{ id: rvPop.rowId, review_weeks: 0 }], `${name} · ${pl.english_class} G${pl.grade}`, pl)} className="self-start inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline"><Trash2 size={12} />{ko ? '이 복습 지우기' : 'Remove this review block'}</button>}
+            {ends.length > 0 && <button onClick={() => setReview(ends.map(id => ({ id, review_weeks: allSet ? 0 : 1 })), `${name} · ${pl.english_class} G${pl.grade}`, pl)} className="self-start text-[length:calc(12px*var(--ts))] text-accent hover:underline">
               {allSet ? (ko ? '모든 단원군 뒤 복습 지우기' : `Take out the review after every section (${ends.length})`) : (ko ? `모든 단원군 뒤에 복습 1주 (${ends.length})` : `1 wk review after every section (${ends.length})`)}
             </button>}
           </div>

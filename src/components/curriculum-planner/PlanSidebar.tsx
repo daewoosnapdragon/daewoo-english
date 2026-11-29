@@ -6,7 +6,7 @@ import { bookTone, colorHex, shownBookName, splitUnitTitle, type CurriculumUnit 
 import { TERM_LABEL, groupByModule, masterRows, sectionKey, type Term } from '@/lib/curriculumPacing'
 import { moduleGroups } from '@/lib/yearPlan'
 import { hasSections } from '@/lib/classPlan'
-import { MY_UNITS, addOwnBook, deleteOwnUnit, dropPacingMany, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
+import { MY_UNITS, addOwnBook, deleteOwnUnit, dropPacingMany, offerPacingUndo, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
 import { useApp } from '@/lib/context'
 import type { Planner } from './usePlanner'
 import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react'
@@ -19,7 +19,8 @@ import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react'
 // sections (Science of Reading) its units by section, with a tick per module or
 // section; modules start folded except the one the class is in (else the first
 // with units not on the plan). The Add / Take off button shows only once
-// something is ticked or unticked. "+ Add a book" makes a book of the teacher's
+// something is ticked or unticked, and says both ("Add 3 · Take off 2"); the toast after
+// a Save has Undo. "+ Add a book" makes a book of the teacher's
 // own (a novel, a workbook) with its parts and assigns it to this class. A unit
 // of the class's My units book has a delete button (it asks first).
 
@@ -32,7 +33,7 @@ const field = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:cal
 interface Props { p: Planner; cls: string; year: string; grade: number; onGrade: (g: number) => void; canEdit: boolean; ko: boolean; me: string; fail: (e: string | null) => boolean; anchors?: Map<string, { unitId: string }> }
 
 export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko, me, fail, anchors }: Props) {
-  const { currentTeacher, confirmDialog } = useApp()
+  const { currentTeacher, confirmDialog, showToast } = useApp()
   const isAdmin = currentTeacher?.role === 'admin'
   const [ticked, setTicked] = useState<Set<string>>(new Set())    // units not on the plan, ticked to add
   const [untick, setUntick] = useState<Set<string>>(new Set())    // units on the plan, unticked to take off
@@ -68,10 +69,14 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   const count = pls.reduce((n, pl) => { const have = placedBy(pl.id); return n + unitsOf(pl.book_id).filter(u => ticked.has(u.id) && !have.has(u.id)).length }, 0)
   const offCount = pls.reduce((n, pl) => n + masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).length, 0)
 
-  // Takes the unticked units off first, then adds the ticked ones in book order.
+  // Takes the unticked units off first, then adds the ticked ones in book order; the toast after it has Undo.
   const save = async () => {
     if (busy || (!count && !offCount)) return
     setBusy(true)
+    // As they were: every row of this grade's books, and the units this Save adds (Undo takes only those off again).
+    const snap = { rows: p.pacing.filter(r => pls.some(pl => pl.id === r.placement_id)).map(r => ({ ...r })), placementIds: pls.map(pl => pl.id),
+      addedUnitIds: pls.flatMap(pl => { const have = placedBy(pl.id); return unitsOf(pl.book_id).filter(u => ticked.has(u.id) && !have.has(u.id)).map(u => u.id) }) }
+    const nAdd = count, nOff = offCount
     try {
       for (const pl of pls) {
         const off = masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).map(r => r.id)
@@ -91,6 +96,11 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
       }
       await p.reload()
       setTicked(new Set()); setUntick(new Set())
+      offerPacingUndo({
+        message: ko ? `계획을 저장했습니다 (${[nAdd ? `${nAdd}개 추가` : '', nOff ? `${nOff}개 뺌` : ''].filter(Boolean).join(' · ')})`
+          : [nAdd ? `Added ${nAdd} ${nAdd === 1 ? 'unit' : 'units'}` : '', nOff ? `${nAdd ? 'took' : 'Took'} ${nOff} off the plan` : ''].filter(Boolean).join(' · '),
+        snap, label: `the sidebar's Save · ${cls} G${grade}`, ko, showToast, reload: p.reload,
+      })
     } finally { setBusy(false) }
   }
 
@@ -217,8 +227,8 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
             <button onClick={save} disabled={(!count && !offCount) || busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
               {busy && <Loader2 size={13} className="animate-spin" />}
               {ko
-                ? (offCount && count ? `${count}개 추가, ${offCount}개 빼기` : offCount ? `계획에서 ${offCount}개 단원 빼기` : `계획에 ${count}개 단원 추가`)
-                : offCount && count ? `Add ${count}, take ${offCount} off` : offCount ? `Take ${offCount} ${offCount === 1 ? 'unit' : 'units'} off the plan` : `Add ${count} ${count === 1 ? 'unit' : 'units'} to the plan`}
+                ? (offCount && count ? `${count}개 추가 · ${offCount}개 빼기` : offCount ? `계획에서 ${offCount}개 단원 빼기` : `계획에 ${count}개 단원 추가`)
+                : offCount && count ? `Add ${count} · Take off ${offCount}` : offCount ? `Take ${offCount} ${offCount === 1 ? 'unit' : 'units'} off the plan` : `Add ${count} ${count === 1 ? 'unit' : 'units'} to the plan`}
             </button>
           )}
           {!adding

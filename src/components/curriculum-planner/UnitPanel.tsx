@@ -3,8 +3,8 @@
 import { useState } from 'react'
 import { useApp } from '@/lib/context'
 import { shownBookName, splitUnitTitle } from '@/lib/curriculumCore'
-import { mondayOf, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
-import { dropPacingMany, setReviewWeeks } from '@/lib/curriculumPlacementsData'
+import { masterRows, mondayOf, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
+import { dropPacingMany, offerPacingUndo, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { moduleGroups } from '@/lib/yearPlan'
 import { setTap, clearTap } from '@/lib/classDriftData'
 import { partNeedsUpdate } from '@/lib/dbUpdate'
@@ -38,7 +38,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   /** Read the taps again after one is set or cleared. */
   onTapsChanged?: () => void
 }) {
-  const { sp, currentTeacher } = useApp()
+  const { sp, currentTeacher, showToast, confirmDialog } = useApp()
   const [busy, setBusy] = useState(false)
   const mine = rows.slice(from, to + 1)
   const first = mine[0], last = mine[mine.length - 1]
@@ -48,20 +48,27 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const done = new Set(p.done.filter(d => d.placement_id === pl.id).map(d => d.unit_id))
   if (!first) return null
 
-  const drop = async (ids: string[], what: string) => {
+  // Undo after a saving change: the book's rows as saved (never as drawn) before it, put back by the toast's Undo.
+  const snap = () => ({ rows: masterRows(p.pacing, pl.id).map(r => ({ ...r })), placementIds: [pl.id] })
+  const undo = (before: ReturnType<typeof snap>, message: string, what: string) => offerPacingUndo({ message, snap: before, label: `${what} · ${label}`, ko, showToast, reload: p.reload })
+  /** `done`: the toast's words once it is off the plan. `ask`: a confirm first (the whole module). */
+  const drop = async (ids: string[], what: string, done: string, ask?: { title: string; message: string }) => {
     if (busy) return
+    if (ask && !(await confirmDialog({ ...ask, confirmLabel: ko ? '계획에서 빼기' : 'Take off the plan', cancelLabel: ko ? '취소' : 'Cancel' }))) return
     setBusy(true)
-    if (!fail(await dropPacingMany(ids, `${what} · ${label}`))) { await p.reload(); onClose() }
+    const before = snap()
+    if (!fail(await dropPacingMany(ids, `${what} · ${label}`))) { await p.reload(); onClose(); undo(before, done, what) }
     setBusy(false)
   }
   const review = async (wk: number) => {
     if (busy) return
     setBusy(true)
-    if (!fail(await setReviewWeeks([{ id: last.id, review_weeks: wk }], label))) await p.reload()
+    const before = snap()
+    if (!fail(await setReviewWeeks([{ id: last.id, review_weeks: wk }], label))) { await p.reload(); undo(before, ko ? '복습 주를 저장했습니다' : 'Review weeks saved', 'review weeks') }
     setBusy(false)
   }
-  const dropBtn = (ids: string[], what: string, text: string) => (
-    <button disabled={busy} onClick={() => drop(ids, what)} className="inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline disabled:opacity-40"><Trash2 size={12} />{text}</button>
+  const dropBtn = (ids: string[], what: string, text: string, done: string, ask?: { title: string; message: string }) => (
+    <button disabled={busy} onClick={() => drop(ids, what, done, ask)} className="inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline disabled:opacity-40"><Trash2 size={12} />{text}</button>
   )
   // Where the class is: a tap from this panel's unit (a module's first story), and the note when the anchor is here.
   const tapUnitId = first.unit_id
@@ -133,13 +140,16 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
             <li key={r.id} className={`py-1.5 flex items-center gap-3 ${body}`}>
               <span className="min-w-0 flex-1 truncate">{sp(u?.title || '?')}{done.has(r.unit_id) ? (ko ? ' · 완료' : ' · done') : ''}</span>
               <span className="text-ink-3 tabular-nums">{num(Number(r.weeks) || 0)} {ko ? '주' : 'wk'}</span>
-              {canEdit && dropBtn([r.id], 'a story taken off', ko ? '계획에서 빼기' : 'Take off the plan')}
+              {canEdit && dropBtn([r.id], 'a story taken off', ko ? '계획에서 빼기' : 'Take off the plan', ko ? `${sp(u?.title || '?')}: 계획에서 뺐습니다` : `Took ${sp(u?.title || '?')} off the plan`)}
             </li>
           )
         })}
       </ul>
       {tapArea && <div className="mt-3">{tapArea}</div>}
-      {canEdit && <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">{reviewRow(ko ? '모듈' : 'module')}<span className="flex-1" />{dropBtn(mine.map(r => r.id), 'a module taken off', ko ? '모듈 전체를 계획에서 빼기' : 'Take the whole module off the plan')}</div>}
+      {canEdit && <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">{reviewRow(ko ? '모듈' : 'module')}<span className="flex-1" />{dropBtn(mine.map(r => r.id), 'a module taken off', ko ? '모듈 전체를 계획에서 빼기' : 'Take the whole module off the plan',
+        ko ? `${sp(name)}: ${mine.length}개 이야기를 계획에서 뺐습니다` : `Took ${sp(name)} off the plan (${mine.length} ${mine.length === 1 ? 'story' : 'stories'})`,
+        { title: ko ? `${sp(name)} 전체를 계획에서 뺄까요?` : `Take all of ${sp(name)} off the plan?`,
+          message: ko ? `${mine.length}개 이야기가 ${pl.english_class} ${pl.grade}학년 계획에서 빠집니다. 교재에는 그대로 있고, 사이드바에서 다시 추가할 수 있습니다.` : `${mine.length} ${mine.length === 1 ? 'story comes' : 'stories come'} off ${pl.english_class} G${pl.grade}’s plan. They stay in the book, and you can add them again from the sidebar.` })}</div>}
     </>)
   }
 
@@ -197,7 +207,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
       <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">
         {reviewRow(ko ? '단원' : 'unit')}
         <span className="flex-1" />
-        {dropBtn([first.id], 'a unit taken off', ko ? '계획에서 빼기' : 'Take off the plan')}
+        {dropBtn([first.id], 'a unit taken off', ko ? '계획에서 빼기' : 'Take off the plan', ko ? `${sp(t.name)}: 계획에서 뺐습니다` : `Took ${sp(t.name)} off the plan`)}
       </div>
     )}
   </>)
