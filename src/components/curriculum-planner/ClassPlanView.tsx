@@ -105,7 +105,9 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const [others, setOthers] = useState<boolean>(() => { try { return localStorage.getItem(OTHERS_KEY) === '1' } catch { return false } })
   useEffect(() => { try { localStorage.setItem(OTHERS_KEY, others ? '1' : '0') } catch { /* private mode */ } }, [others])
   // The unit or module whose details are open, under its grade's section.
-  const [openBar, setOpenBar] = useState<{ plId: string; from: number; to: number; grade: number } | null>(null)
+  const [openBar, setOpenBar] = useState<{ plId: string; ids: string[]; grade: number } | null>(null)
+  // Keyed by the rows it covers, not their positions: closes when its first row is gone (taken off, or changed by someone else).
+  useEffect(() => { if (openBar && !masterRows(p.pacing, openBar.plId).some(x => x.id === openBar.ids[0])) setOpenBar(null) }, [p.pacing, openBar])
 
   // Which grades are open, per class, remembered in this browser; every grade on a first visit.
   const [openMap, setOpenMap] = useState<Record<string, number[]>>({})
@@ -442,8 +444,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   // Any unit but the first slides: it keeps its length, the unit before it fills the gap, the units after stay put.
                   const slides = canEdit && !anthology && sg.from > 0
                   return (
-                    <button key={sg.key + sg.from} aria-expanded={openBar?.plId === pl.id && openBar.from === sg.from} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${ko ? ' · 눌러서 자세히 보기' + (slides ? ', 끌어서 옮기기' : '') : ' · click for details' + (slides ? ', drag to move it' : '')}`}
-                      onClick={() => { if (slid.current) return; setRvPop(null); setBookPop(null); setOpenBar(o => o && o.plId === pl.id && o.from === sg.from && o.to === sg.to ? null : { plId: pl.id, from: sg.from, to: sg.to, grade: r.grade }) }}
+                    <button key={sg.key + sg.from} aria-expanded={openBar?.plId === pl.id && openBar.ids[0] === rowsP[sg.from].id} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${ko ? ' · 눌러서 자세히 보기' + (slides ? ', 끌어서 옮기기' : '') : ' · click for details' + (slides ? ', drag to move it' : '')}`}
+                      onClick={() => { if (slid.current) return; setRvPop(null); setBookPop(null); setOpenBar(o => o && o.plId === pl.id && o.ids[0] === rowsP[sg.from].id && o.ids.length === sg.to - sg.from + 1 ? null : { plId: pl.id, ids: rowsP.slice(sg.from, sg.to + 1).map(x => x.id), grade: r.grade }) }}
                       onPointerDown={slides ? (e: React.PointerEvent) => { if (e.button === 0) startDrag(e, { plId: pl.id, kind: 'move', k: sg.from, to: sg.to, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: L }) } : undefined}
                       className={`${barCls} ${slides ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-pointer'} hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent`}
                       style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, height: barH, background: sg.alt ? tone.alt : tone.fill, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}` }}>
@@ -679,7 +681,10 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   {isOpen && openBar && openBar.grade === g && (() => {
                     const pl = mine.find(x => x.id === openBar.plId)
                     if (!pl) return null
-                    return <div role="row"><div role="cell"><UnitPanel p={p} pl={pl} rows={rowsOf(pl.id)} from={openBar.from} to={openBar.to} canEdit={canEdit} ko={ko} onClose={() => setOpenBar(null)} fail={fail} /></div></div>
+                    const all = rowsOf(pl.id), from = all.findIndex(x => x.id === openBar.ids[0])
+                    if (from < 0) return null
+                    const alive = openBar.ids.map(id => all.findIndex(x => x.id === id)).filter(i => i >= 0)
+                    return <div role="row"><div role="cell"><UnitPanel p={p} pl={pl} rows={all} from={from} to={Math.max(...alive)} canEdit={canEdit} ko={ko} onClose={() => setOpenBar(null)} fail={fail} /></div></div>
                   })()}
                 </Fragment>
               )

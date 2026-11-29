@@ -27,7 +27,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const { sp } = useApp()
   const [busy, setBusy] = useState(false)
   const mine = rows.slice(from, to + 1)
-  const first = mine[0]
+  const first = mine[0], last = mine[mine.length - 1]
   const book = p.books.find(b => b.id === pl.book_id)
   const bookLabel = book ? bookName(book, p.series.find(s => s.id === book.series_id)) : '?'
   const label = `${bookLabel} · ${pl.english_class} G${pl.grade}`
@@ -44,13 +44,25 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const review = async (wk: number) => {
     if (busy) return
     setBusy(true)
-    if (!fail(await setReviewWeeks([{ id: first.id, review_weeks: wk }], label))) await p.reload()
+    if (!fail(await setReviewWeeks([{ id: last.id, review_weeks: wk }], label))) await p.reload()
     setBusy(false)
   }
   const dropBtn = (ids: string[], what: string, text: string) => (
     <button disabled={busy} onClick={() => drop(ids, what)} className="inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline disabled:opacity-40"><Trash2 size={12} />{text}</button>
   )
   const frame = (children: React.ReactNode) => <section aria-label={ko ? '단원 자세히' : 'Unit details'} className="border border-rule rounded bg-surface p-4 m-2">{children}</section>
+
+  const now = reviewOf(last)
+  const opt = (wk: number, text: string) => (
+    <button key={wk} disabled={busy} onClick={() => review(wk)} aria-pressed={now === wk}
+      className={`h-7 px-2.5 rounded border text-[length:calc(12px*var(--ts))] disabled:opacity-40 ${now === wk ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:text-ink'}`}>{text}</button>
+  )
+  const reviewRow = (what: string) => canEdit && (
+    <div className="flex items-center gap-x-4 gap-y-2 flex-wrap">
+      <span className={`${body} text-ink`}>{ko ? `이 ${what} 뒤 복습:` : `Review after this ${what}:`}</span>
+      <div className="flex gap-1.5">{opt(0, ko ? '없음' : 'None')}{opt(0.5, ko ? '½주' : '½')}{opt(1, ko ? '1주' : '1')}{opt(2, ko ? '2주' : '2')}</div>
+    </div>
+  )
 
   // An anthology's module: its stories, each of which can come off the plan.
   if (to > from) {
@@ -78,7 +90,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
           )
         })}
       </ul>
-      {canEdit && <div className="mt-3">{dropBtn(mine.map(r => r.id), 'a module taken off', ko ? '모듈 전체를 계획에서 빼기' : 'Take the whole module off the plan')}</div>}
+      {canEdit && <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">{reviewRow(ko ? '모듈' : 'module')}<span className="flex-1" />{dropBtn(mine.map(r => r.id), 'a module taken off', ko ? '모듈 전체를 계획에서 빼기' : 'Take the whole module off the plan')}</div>}
     </>)
   }
 
@@ -93,11 +105,6 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const bar = bars.find(b => b.unit.id === unit.id)
   const codes = Array.from(new Set([...bank.flatMap(o => o.ccss), ...unit.ccss_codes]))
   const isDone = done.has(unit.id)
-  const now = reviewOf(first)
-  const opt = (wk: number, text: string) => (
-    <button key={wk} disabled={busy} onClick={() => review(wk)} aria-pressed={now === wk}
-      className={`h-7 px-2.5 rounded border text-[length:calc(12px*var(--ts))] disabled:opacity-40 ${now === wk ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:text-ink'}`}>{text}</button>
-  )
   return frame(<>
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
@@ -133,8 +140,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
     )}
     {canEdit && (
       <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">
-        <span className={`${body} text-ink`}>{ko ? '이 단원 뒤 복습:' : 'Review after this unit:'}</span>
-        <div className="flex gap-1.5">{opt(0, ko ? '없음' : 'None')}{opt(0.5, ko ? '½주' : '½')}{opt(1, ko ? '1주' : '1')}{opt(2, ko ? '2주' : '2')}</div>
+        {reviewRow(ko ? '단원' : 'unit')}
         <span className="flex-1" />
         {dropBtn([first.id], 'a unit taken off', ko ? '계획에서 빼기' : 'Take off the plan')}
       </div>
