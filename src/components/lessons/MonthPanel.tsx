@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { BookGroup, Card } from '@/lib/monthPanel'
 
@@ -20,12 +20,28 @@ export interface MonthPanelProps {
   onPick: (card: Card | null) => void
   onDragStart: (card: Card) => void
   onDragEnd?: () => void
-  onAddOwn?: () => void
+  /** Adds a unit of the teacher's own; resolves to an error message, or null when it was added. */
+  onAddOwn?: (d: { name: string; weeks: number; lines: string[] }) => Promise<string | null>
   showPlaced: boolean
   onShowPlaced: (v: boolean) => void
 }
 
-export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, showPlaced, onShowPlaced }: MonthPanelProps) {
+export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, onAddOwn, showPlaced, onShowPlaced }: MonthPanelProps) {
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState('')
+  const [weeks, setWeeks] = useState('1')
+  const [lines, setLines] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const closeForm = () => { setAdding(false); setName(''); setWeeks('1'); setLines(''); setErr(null) }
+  const submit = async () => {
+    if (!onAddOwn || busy) return
+    if (!name.trim()) { setErr('Give the unit a name'); return }
+    setBusy(true); setErr(null)
+    const e = await onAddOwn({ name: name.trim(), weeks: Number(weeks) || 1, lines: lines.split(/\r?\n/).map(l => l.trim()).filter(Boolean) })
+    setBusy(false)
+    if (e) setErr(e); else closeForm()
+  }
   const scroller = useRef<HTMLDivElement>(null)
   // Stays scrolled to the first unit still to place, each time another class, grade or month comes up.
   const firstLive = groups.flatMap(g => g.cards).find(c => c.state === 'live')
@@ -94,6 +110,32 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
           )
         })}
       </div>
+      {onAddOwn && (
+        <div className="px-3 py-2 border-t border-border">
+          {!adding ? (
+            <button onClick={() => setAdding(true)} className="text-[length:calc(11.5px*var(--ts))] font-semibold text-ink-2 hover:text-ink">+ My own unit</button>
+          ) : (
+            <form onSubmit={e => { e.preventDefault(); submit() }} className="flex flex-col gap-1.5 text-[length:calc(11.5px*var(--ts))] text-ink-2">
+              <label className="flex flex-col gap-0.5">Unit name
+                <input value={name} onChange={e => setName(e.target.value)} disabled={busy} autoFocus className="px-2 py-1 rounded border border-border bg-white text-ink" />
+              </label>
+              <label className="flex flex-col gap-0.5">How long
+                <select value={weeks} onChange={e => setWeeks(e.target.value)} disabled={busy} className="px-2 py-1 rounded border border-border bg-white text-ink">
+                  {[['0.5', '½'], ['1', '1'], ['1.5', '1½'], ['2', '2'], ['3', '3'], ['4', '4']].map(([v, l]) => <option key={v} value={v}>{l} {v === '1' ? 'week' : 'weeks'}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-0.5">Students will… (optional, one per line)
+                <textarea value={lines} onChange={e => setLines(e.target.value)} disabled={busy} rows={3} className="px-2 py-1 rounded border border-border bg-white text-ink" />
+              </label>
+              {err && <div role="alert" className="text-warn">{err}</div>}
+              <div className="flex gap-2">
+                <button type="submit" disabled={busy} className="px-2.5 py-1 rounded bg-accent text-white font-semibold disabled:opacity-50">{busy ? 'Adding…' : 'Add'}</button>
+                <button type="button" onClick={closeForm} disabled={busy} className="px-2.5 py-1 rounded border border-border text-ink-2 hover:bg-paper-2 disabled:opacity-50">Cancel</button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
       <label className="flex items-center gap-2 px-3 py-2 border-t border-border text-[length:calc(11.5px*var(--ts))] text-ink-2 cursor-pointer">
         <input type="checkbox" checked={showPlaced} onChange={e => onShowPlaced(e.target.checked)} className="rounded border-border" />
         Show placed

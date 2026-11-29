@@ -18,7 +18,7 @@ import { HALVES, academicYears, masterRows, termDates } from '@/lib/curriculumPa
 import { loadAwayDays } from '@/lib/calendarDays'
 import { addObjective, booksForLabel, copiedRow, escapeHtml, linkedRow, markAt, shiftMarks, withContent, withUnitRow, type BankLine, type RowMarks, type UnitMatch } from '@/lib/planLinks'
 import { daysPerWeek, monthCards, type Card } from '@/lib/monthPanel'
-import { rememberLine } from '@/lib/curriculumPlacementsData'
+import { addOwnUnit, rememberLine } from '@/lib/curriculumPlacementsData'
 import { useClassDrift } from '@/components/curriculum-planner/useClassDrift'
 import { useClassBooks } from './useClassBooks'
 import MonthPanel, { cardKey } from './MonthPanel'
@@ -1162,6 +1162,15 @@ ${pages.join('\n')}
           <MonthPanel groups={groups} month={MONTH_NAMES[month]} open={panelOpen} onToggle={togglePanel}
             picking={picking} onPick={c => setPicking(c)}
             onDragStart={c => { setPicking(null); setDragging(c) }} onDragEnd={() => { setDragging(null); setDragOver(null) }}
+            onAddOwn={async d => {
+              if (!currentTeacher) return 'Sign in to add a unit'
+              if (!planYear) return 'No school year covers this month yet'
+              const r = await addOwnUnit(d, { english_class: selectedClass, grade: selectedGrade, academic_year: planYear, monthFirst }, currentTeacher.id,
+                { placements: planner.placements, books: planner.books, series: planner.series, pacing: planner.pacing, units: planner.units, semesters })
+              // Wait for the plan to reload so a second add finds the My units book rather than making another.
+              await planner.reload()
+              return r.error
+            }}
             showPlaced={showPlaced} onShowPlaced={setShowPlaced} />
         )}
         {/* Month grid */}
