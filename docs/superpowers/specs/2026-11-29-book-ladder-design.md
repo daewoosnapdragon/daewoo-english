@@ -14,7 +14,7 @@ Kyla clicks **+ Place** on Camellia G3 and one pop-up shows, per subject, the la
 
 Written into the app (approach A below). Easiest first.
 
-- **Reading, one ladder:** Easy Reading 1, 2, 3 → Rich Reading Basic 1, Basic 1 Plus, Basic 2, Basic 2 Plus, Basic 3, Basic 3 Plus, Intermediate 1, Intermediate 1 Plus, Intermediate 2, Intermediate 2 Plus, Intermediate 3, Intermediate 3 Plus → Wonderskills Reading Intermediate 1, 2, 3, Advanced 1, 2, 3, Master 1, 2, 3 → Into Reading 1, 2, 3, 4 → Novel study (every book in the series).
+- **Reading, one ladder:** Easy Reading 1, 1 Plus, 2, 2 Plus, 3, 3 Plus (Plus books added 29 Nov: "After each level") → Rich Reading Basic 1, Basic 1 Plus, Basic 2, Basic 2 Plus, Basic 3, Basic 3 Plus, Intermediate 1, Intermediate 1 Plus, Intermediate 2, Intermediate 2 Plus, Intermediate 3, Intermediate 3 Plus → Wonderskills Reading Intermediate 1, 2, 3, Advanced 1, 2, 3, Master 1, 2, 3 → Into Reading 1, 2, 3, 4 → Novel study (every book in the series).
 - **Phonics, two tracks:** Super Phonics 1–5 (the lower classes: Lily to Daisy, sometimes Sunflower); Science of Reading 1–9 (the upper classes). A lower class may go on to Science of Reading after Super Phonics 5 to review phonics: the step after Super Phonics 5 is Science of Reading 1.
 - **Speaking:** Hand in Hand Starter, 1, 2, 3, 4, 5, 6.
 

@@ -17,7 +17,7 @@ export const LADDERS: Ladder[] = [
     tracks: [{
       id: 'reading',
       groups: [
-        { series: 'Easy Reading', levels: ['1', '2', '3'] },
+        { series: 'Easy Reading', levels: ['1', '1 Plus', '2', '2 Plus', '3', '3 Plus'] },
         { series: 'Rich Reading', levels: ['Basic 1', 'Basic 1 Plus', 'Basic 2', 'Basic 2 Plus', 'Basic 3', 'Basic 3 Plus', 'Intermediate 1', 'Intermediate 1 Plus', 'Intermediate 2', 'Intermediate 2 Plus', 'Intermediate 3', 'Intermediate 3 Plus'] },
         { series: 'Wonderskills Reading', levels: ['Intermediate 1', 'Intermediate 2', 'Intermediate 3', 'Advanced 1', 'Advanced 2', 'Advanced 3', 'Master 1', 'Master 2', 'Master 3'] },
         { series: 'Into Reading', levels: ['1', '2', '3', '4'] },
@@ -43,7 +43,8 @@ export interface ResolvedTrack { id: string; then?: string; groups: { series: st
 /** `bookRung` maps every matching book id (retired twins included) to the key of the rung it belongs to. */
 export interface ResolvedLadder { strand: Strand; tracks: ResolvedTrack[]; bookRung?: Map<string, string> }
 
-const norm = (s: string) => (s || '').trim().toLowerCase()
+/** Lower case, single spaces, and a trailing "+" read as " Plus", so "1+" and "1 plus" match the rung "1 Plus". */
+const norm = (s: string) => (s || '').trim().toLowerCase().replace(/\s*\+$/, ' plus').replace(/\s+/g, ' ')
 const isRetired = (b: CurriculumBook | null) => !!b && b.status === 'retired'
 
 /**

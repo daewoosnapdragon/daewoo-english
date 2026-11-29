@@ -224,3 +224,15 @@ describe('compareLevels', () => {
     expect(compareLevels('Grammar Fun', 'Unit 2', 'Unit 10')).toBeLessThan(0)
   })
 })
+
+describe('Easy Reading Plus books', () => {
+  it('sit after each Easy Reading level, and "1+" matches "1 Plus"', () => {
+    const books = [...fullBooks(), bk('er1p', 'easy', '1+'), bk('er2p', 'easy', '2 Plus'), bk('er3p', 'easy', '3 plus')]
+    const r = resolveLadders(books, allSeries)
+    const easy = ladderOf(r, 'reading').tracks[0].groups[0].rungs
+    expect(easy.map(x => x.level)).toEqual(['1', '1 Plus', '2', '2 Plus', '3', '3 Plus'])
+    expect(easy.map(x => x.book?.id)).toEqual(['easy-1', 'er1p', 'easy-2', 'er2p', 'easy-3', 'er3p'])
+    expect(r.others.map(b => b.id)).not.toContain('er1p')
+    expect(marksFor(ladderOf(r, 'reading'), [pl('a', 'easy-3', 'fall')])).toMatchObject({ 'Easy Reading 3 Plus': 'next', 'Rich Reading Basic 1': 'jump' })
+  })
+})
