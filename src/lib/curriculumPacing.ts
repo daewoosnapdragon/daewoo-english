@@ -317,7 +317,8 @@ export const termsFor = (yw: YearWeeks): Term[] => { const v = viewsFor(yw); ret
 export function sectionKey(title: string): string {
   const badge = splitUnitTitle(title).badge
   const m = badge.match(/^M(\d+)/i)
-  return m ? 'M' + m[1] : (/^(unit|lesson|school link)\s*\d+/i.test(badge) || !badge ? 'other' : badge)
+  // A novel's "Week N" is a reading-schedule note, not a section: each chapter keeps its own bar.
+  return m ? 'M' + m[1] : (/^(unit|lesson|school link|week)\s*\d+/i.test(badge) || !badge ? 'other' : badge)
 }
 
 /** The plan rows that end a run of one section or module, in plan order: where "Review after every section" puts a review week. */

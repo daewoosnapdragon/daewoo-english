@@ -351,3 +351,17 @@ describe('withinRoom (the term end is a hard stop)', () => {
   it('no room: nothing grows', () => expect(withinRoom(grow([2, 2]), 3, [2, 2], 0)).toEqual([2, 2]))
   it('a book already past the end may still shrink', () => expect(withinRoom(grow([2, 2]), -1, [2, 2], -3)).toEqual([1, 2]))
 })
+
+describe('novel chapters', () => {
+  it('are labelled by chapter, with shorter fallbacks, not by week', async () => {
+    const { unitLabels, unitLabel } = await import('@/lib/yearPlan')
+    expect(unitLabel('Week 1 · Ch 1 Pack', false)).toBe('Ch 1 Pack')
+    expect(unitLabels('Week 1 · Ch 2 Watch', false)).toEqual(['Ch 2 Watch', 'Ch 2', '2'])
+    expect(unitLabels('Unit 3 · Animals', false)).toEqual(['Unit 3', 'U3', '3'])
+  })
+  it('a week is not a section, so two chapters of one week are two bars', async () => {
+    const { sectionKey } = await import('@/lib/curriculumPacing')
+    expect(sectionKey('Week 1 · Ch 1 Pack')).toBe('other')
+    expect(sectionKey('M4 W1 · Being a Good Friend')).toBe('M4')
+  })
+})

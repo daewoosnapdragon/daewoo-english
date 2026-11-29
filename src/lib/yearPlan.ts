@@ -171,6 +171,8 @@ export function unitLabel(title: string, phonics: boolean): string {
     return p.replace(/\s+/g, ' ').trim() || t.name
   }
   const sl = t.name.match(/^School Link\s*(\d+)/i)
+  // A novel's chapters ("Week 1 · Ch 1 Pack") are named by chapter, not by week.
+  if (/^Week\s*\d+$/i.test(t.badge)) return t.name
   return t.badge || (sl ? `SL ${sl[1]}` : t.name)
 }
 
@@ -243,6 +245,8 @@ export function unitLabels(title: string, phonics: boolean): string[] {
   if (u) return [`Unit ${u[1]}`, `U${u[1]}`, u[1]]
   const sl = full.match(/^SL\s*(\d+)$/i)
   if (sl) return [`School Link ${sl[1]}`, `SL ${sl[1]}`, 'SL']
+  const ch = full.match(/^Ch\s*(\d+)\b./i)
+  if (ch) return [full, `Ch ${ch[1]}`, ch[1]]
   return [full]
 }
 
