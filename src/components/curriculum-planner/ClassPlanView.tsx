@@ -475,9 +475,14 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
           })}
         </div>
         {/* Outside the clip: level-test tags, the past-the-year marker and the handles, each only when its column is in the window. */}
-        {items.map(it => {
-          const { pl, tone, w, segs, rowsP, rv, at, spans, shift, total, pastYear, endCol, anthology } = it
+        {items.map((it, ix) => {
+          const { pl, tone, w, segs, rowsP, rv, at, spans, shift, total, endCol, anthology } = it
           const atYearEnd = c1 === N
+          // Only the first book on the line that crosses the year end draws the badge and grip; the badge shows the line's total overflow.
+          const firstPast = items.findIndex(x => x.pastYear > 0)
+          const showPast = ix === firstPast
+          const pastYear = showPast ? Math.max(...items.map(x => x.pastYear)) : 0
+          const hidePastGrip = it.pastYear > 0 && !showPast
           return (
             <Fragment key={pl.id}>
               {pins.filter(pn => inWin(pn.col)).map(pn => { const tag = tagAt(segs, spans, shift, h, pn.col); return tag ? <span key={pn.label} title={`${pn.label}: ${tag === '✓' ? (ko ? '끝남' : 'finished') : tag}`} className="absolute top-0 -translate-x-1/2 z-[3] rounded-sm bg-ink text-paper px-1 text-[length:calc(11px*var(--ts))] font-semibold leading-[14px] whitespace-nowrap pointer-events-none max-w-[110px] truncate" style={{ left: pos(pn.col) }}>{tag}</span> : null })}
@@ -491,7 +496,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   <span className="absolute left-[4px] top-1 bottom-1 w-[2px] rounded bg-ink opacity-0 group-hover:opacity-70" />
                 </span>
               })}
-              {canEdit && rowsP.length > 0 && (pastYear > 0 ? atYearEnd : inWin(endCol)) && (
+              {canEdit && rowsP.length > 0 && !hidePastGrip && (pastYear > 0 ? atYearEnd : (endCol > c0 + 1e-9 && endCol <= c1 + 1e-9)) && (
                 <button data-grip="1" aria-label={ko ? '책 길이 조절' : `Stretch or squeeze ${labelOf(pl)}`} title={ko ? '끌어서 길이 조절 (←/→ 키도 됨)' : 'Drag to stretch or squeeze (or use ← →)'}
                   onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'end', k: 0, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: edgeR(shift + total, h) })}
                   onKeyDown={e => { if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !saving) { e.preventDefault(); save(pl, spreadEvenly(sumOf(w) + (e.key === 'ArrowRight' ? 1 : -1), rowsP.length), 'stretched on the class plan') } }}
@@ -684,7 +689,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     const all = rowsOf(pl.id), from = all.findIndex(x => x.id === openBar.ids[0])
                     if (from < 0) return null
                     const alive = openBar.ids.map(id => all.findIndex(x => x.id === id)).filter(i => i >= 0)
-                    return <div role="row"><div role="cell"><UnitPanel p={p} pl={pl} rows={all} from={from} to={Math.max(...alive)} canEdit={canEdit} ko={ko} onClose={() => setOpenBar(null)} fail={fail} /></div></div>
+                    return <div role="row"><div role="cell"><UnitPanel p={p} pl={pl} rows={all} from={from} to={Math.max(...alive)} canEdit={canEdit} ko={ko} onClose={() => setOpenBar(null)} fail={fail} weekOffset={Math.max(0, Math.round((startOf(pl) - termBase(pl)) * 2) / 2)} /></div></div>
                   })()}
                 </Fragment>
               )

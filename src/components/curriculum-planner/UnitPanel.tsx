@@ -20,9 +20,11 @@ const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n
 const head = 'text-[length:calc(12px*var(--ts))] font-semibold text-ink-2 mb-1'
 const body = 'text-[length:calc(12.5px*var(--ts))] text-ink-2'
 
-export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose, fail }: {
+export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose, fail, weekOffset = 0 }: {
   p: Planner; pl: CurriculumPlacement; rows: CurriculumPacing[]; from: number; to: number; canEdit: boolean; ko: boolean
   onClose: () => void; fail: (e: string | null) => boolean
+  /** Teaching weeks between the term's start and where this book starts (a book that follows another). */
+  weekOffset?: number
 }) {
   const { sp } = useApp()
   const [busy, setBusy] = useState(false)
@@ -111,7 +113,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
         <p className="m-0 text-[length:calc(15px*var(--ts))] font-semibold text-ink">{sp(t.name)}</p>
         <p className="m-0 text-[length:calc(12px*var(--ts))] text-ink-3">
           {bookLabel}{t.badge ? ` · ${t.badge}` : ''} · {lessons.length} {ko ? '차시' : lessons.length === 1 ? 'lesson' : 'lessons'} · {num(Number(first.weeks) || 0)} {ko ? '주' : 'wk'}
-          {bar ? ` · ${bar.start === bar.end ? (ko ? `${num(bar.start)}주차` : `week ${num(bar.start)}`) : (ko ? `${num(bar.start)}–${num(bar.end)}주차` : `weeks ${num(bar.start)}–${num(bar.end)}`)}${ko ? '' : ' of the term'}` : ''}
+          {bar ? ` · ${bar.start === bar.end ? (ko ? `${num(bar.start + weekOffset)}주차` : `week ${num(bar.start + weekOffset)}`) : (ko ? `${num(bar.start + weekOffset)}–${num(bar.end + weekOffset)}주차` : `weeks ${num(bar.start + weekOffset)}–${num(bar.end + weekOffset)}`)}${ko ? '' : ' of the term'}` : ''}
           {isDone ? (ko ? ' · 완료' : ' · done') : ''}
         </p>
       </div>

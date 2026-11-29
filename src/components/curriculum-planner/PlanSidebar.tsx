@@ -30,9 +30,13 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   const [closed, setClosed] = useState<Set<string>>(new Set())   // placements folded; open by default
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [target, setTarget] = useState<{ cls: string; grade: number; year: string } | null>(null)   // where the open form saves, fixed when it opened
   const [draft, setDraft] = useState<OwnBookDraft>({ title: '', kind: 'Novel study', term: 'spring', parts: '' })
 
   useEffect(() => { setTicked(new Set()) }, [cls, year, grade])
+  useEffect(() => {
+    if (target && (target.cls !== cls || target.year !== year)) { setAdding(false); setTarget(null); setDraft(d => ({ title: '', kind: d.kind, term: d.term, parts: '' })) }
+  }, [cls, year, target])
 
   const pls = useMemo(() => p.placements.filter(x => x.english_class === cls && x.grade === grade && x.academic_year === year && x.is_master), [p.placements, cls, grade, year])
   const placedBy = (plId: string) => new Set(masterRows(p.pacing, plId).map(r => r.unit_id))
@@ -50,11 +54,11 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     try {
       for (const pl of pls) {
         const bookUnits = unitsOf(pl.book_id), have = placedBy(pl.id)
-        const adding = bookUnits.filter(u => ticked.has(u.id) && !have.has(u.id))
-        if (!adding.length) continue
+        const toPlace = bookUnits.filter(u => ticked.has(u.id) && !have.has(u.id))
+        if (!toPlace.length) continue
         const b = p.books.find(x => x.id === pl.book_id)
         const label = `${b ? bookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
-        if (fail(await placeUnits(pl.id, adding, masterRows(p.pacing, pl.id), bookUnits, label))) { await p.reload(); return }
+        if (fail(await placeUnits(pl.id, toPlace, masterRows(p.pacing, pl.id), bookUnits, label))) { await p.reload(); return }
       }
       await p.reload()
       setTicked(new Set())
@@ -62,14 +66,15 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   }
 
   const saveBook = async () => {
-    if (busy) return
+    if (busy || !target) return
+    const tgt = target
     setBusy(true)
     try {
-      const r = await addOwnBook(draft, { english_class: cls, grade, academic_year: year }, me, p.series)
+      const r = await addOwnBook(draft, { english_class: tgt.cls, grade: tgt.grade, academic_year: tgt.year }, me, p.series)
       if (fail(r.error)) return
       await p.reload()
       setDraft({ title: '', kind: draft.kind, term: draft.term, parts: '' })
-      setAdding(false)
+      setAdding(false); setTarget(null)
       if (r.placementId) setClosed(s => { const n = new Set(s); n.delete(r.placementId!); return n })
     } finally { setBusy(false) }
   }
@@ -143,9 +148,10 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
             </button>
           )}
           {!adding
-            ? <button onClick={() => setAdding(true)} className="h-8 px-2 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink inline-flex items-center justify-center gap-1"><Plus size={13} />{ko ? '책 추가' : 'Add a book'}</button>
+            ? <button onClick={() => { setTarget({ cls, grade, year }); setAdding(true) }} className="h-8 px-2 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink inline-flex items-center justify-center gap-1"><Plus size={13} />{ko ? '책 추가' : 'Add a book'}</button>
             : (
               <div className="flex flex-col gap-1.5">
+                {target && <p className="m-0 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink-2">{ko ? `${target.cls} ${target.grade}학년 · ${target.year}에 추가` : `Adds to ${target.cls} G${target.grade} · ${target.year}`}</p>}
                 <input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder={ko ? '제목' : 'Title'} aria-label={ko ? '제목' : 'Title'} className={field} />
                 <select value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value as OwnBookDraft['kind'] })} aria-label={ko ? '종류' : 'Kind'} className={field}>{KINDS.map(k => <option key={k} value={k}>{k}</option>)}</select>
                 <select value={draft.term} onChange={e => setDraft({ ...draft, term: e.target.value as Term })} aria-label={ko ? '학기' : 'Term'} className={field}>
@@ -155,7 +161,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
                 <p className="m-0 text-[length:calc(11px*var(--ts))] text-ink-3">{ko ? '한 줄에 한 단원.' : 'One part per line.'}</p>
                 <div className="flex gap-1.5">
                   <button onClick={saveBook} disabled={busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center gap-1.5">{busy && <Loader2 size={13} className="animate-spin" />}{ko ? '저장' : 'Save'}</button>
-                  <button onClick={() => setAdding(false)} disabled={busy} className="h-8 px-2.5 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink">{ko ? '취소' : 'Cancel'}</button>
+                  <button onClick={() => { setAdding(false); setTarget(null) }} disabled={busy} className="h-8 px-2.5 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink">{ko ? '취소' : 'Cancel'}</button>
                 </div>
               </div>
             )}
