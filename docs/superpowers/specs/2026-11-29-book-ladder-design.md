@@ -27,7 +27,7 @@ Rich Reading Basic 2 is on the ladder but not in the app yet (no syllabus file w
 3. **Marks on the rungs:**
    - **last year**: this class's books from last year (the existing `lastYearFor`: the grade below, G1 uses last year's G1), outlined.
    - **lower**: rungs before the last-year rung on the same track, greyed.
-   - **next** (solid) and **jump 2** (dashed): the one and two rungs after the latest last-year book on that track (latest = fall, then year, then spring, as `suggestBook` does). Past the end of Super Phonics, next continues into Science of Reading 1. A single-book series (the Novel study with one novel) offers itself again, as today.
+   - **next** (solid) and **jump 2** (dashed): the one and two rungs after the latest last-year book on that track (latest = fall, then year, then spring, as `suggestBook` does). Past the end of Super Phonics, next continues into Science of Reading 1. At the end of a ladder (Hand in Hand 6, the last novel) there is no next.
    - **already assigned this year** for this class: tagged with its term; picking it for an overlapping term shows "already placed for this term", as today.
    - **neighbours**: the classes either side in `PLACED_ENGLISH_CLASSES` order (Lily, Camellia, Daisy, Sunflower, Marigold, Snapdragon), same grade, year being planned, tagged on their books' rungs ("Lily G3"). Lily has no lower neighbour, Snapdragon no upper one.
    - A track with no last-year book has no last year / next / jump marks.
@@ -65,6 +65,7 @@ Rich Reading Basic 2 is on the ladder but not in the app yet (no syllabus file w
 - "Last year", "next" and "jump 2" are counted from this class's books in the grade below last year.
 - Neighbours are the same grade in the year being planned; with nothing yet, their last year shows instead.
 - Other books… holds anything not on a ladder.
+- No "same book again" at the end of a ladder (the old chips offered a one-book series again); a missing rung such as Basic 2 still counts as a step, so **next** can land on it greyed.
 - The pop-up stays open after Assign.
 
 ## Left to the builder
