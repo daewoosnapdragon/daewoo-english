@@ -141,3 +141,16 @@ describe('row marks', () => {
     expect(markAt(after, 'a')).toBeNull()
   })
 })
+
+describe('a teacher\'s own book on the plan', () => {
+  it('has no subject word, so the parent copy reads just the unit', () => {
+    const s2 = [...series, { id: 'oth', name: 'Other', strand: 'other', color: 'slate', kind: 'sequence' }] as any
+    const b2 = [...books, { id: 'mine', series_id: 'oth', level_number: '', title: 'My units' }] as any
+    const u2 = [...units, { id: 'deb', book_id: 'mine', sort_order: 1, title: 'Debate', summary: '' }] as any
+    const out = classBooks({ ...base, series: s2, books: b2, units: u2, placements: [P('pm', 'mine', 'year')] as any, pacing: [] })
+    const own = out.find(b => b.book_id === 'mine')!
+    expect(own.label).toBe('')
+    expect(own.name).toBe('My units')
+    expect(linkedRow({ label: '', content: '' }, own, own.units[0])).toMatchObject({ label: '', content: 'Debate' })
+  })
+})

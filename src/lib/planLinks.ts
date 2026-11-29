@@ -52,8 +52,10 @@ export function classBooks(i: ClassBooksInput): ClassBook[] {
     if (!bk || !se || out.some(b => b.book_id === bk.id)) continue
     const planned = i.pacing.filter(r => r.placement_id === pl.id && r.owner === 'master').sort((a, b) => a.sort_order - b.sort_order).map(r => unitById.get(r.unit_id)).filter((u): u is CurriculumUnit => !!u)
     const ordered = planned.length ? planned : i.units.filter(u => u.book_id === bk.id).sort((a, b) => a.sort_order - b.sort_order)
+    // A teacher's own book (series "Other", e.g. My units) has no subject word: plans go home to parents, and "Other:" means nothing to them.
+    const own = /^other$/i.test(se.name.trim())
     out.push({
-      placement_id: pl.id, book_id: bk.id, label: se.name, level: bk.level_number, name: bookName(bk, se), color: BOOK_COLORS[se.color]?.hex || '#6B655B',
+      placement_id: pl.id, book_id: bk.id, label: own ? '' : se.name, level: bk.level_number, name: own ? bk.title : bookName(bk, se), color: BOOK_COLORS[se.color]?.hex || '#6B655B',
       units: ordered.map(u => {
         const ls = (lessonsByUnit.get(u.id) || []).slice().sort((a, b) => a.sort_order - b.sort_order)
         const ids = new Set(ls.map(l => l.id))
