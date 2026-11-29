@@ -171,8 +171,8 @@ export async function placeUnits(placementId: string, adding: CurriculumUnit[], 
 }
 
 /** Gives a class a book with no units yet; the units are placed one by one afterwards. */
-export async function assignBook(d: PlacementDraft, teacherId: string, label: string): Promise<{ id: string | null; error: string | null }> {
-  return createPlacement(d, [], teacherId, label)
+export async function assignBook(d: PlacementDraft, teacherId: string, label: string, units: CurriculumUnit[] = []): Promise<{ id: string | null; error: string | null }> {
+  return createPlacement(d, units, teacherId, label)
 }
 
 export interface OwnBookDraft { title: string; kind: 'Novel study' | 'Reading' | 'Grammar' | 'Phonics' | 'Speaking' | 'Writing' | 'Other'; term: Term; parts: string }

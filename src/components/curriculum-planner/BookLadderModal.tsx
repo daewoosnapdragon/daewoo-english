@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Overlay from '@/components/ui/Overlay'
 import { STRAND_LABEL, bookName, levelShort, type CurriculumBook } from '@/lib/curriculumCore'
-import { TERMS, TERM_LABEL, planModules, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
+import { TERMS, TERM_LABEL, groupByModule, planModules, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { assignBook } from '@/lib/curriculumPlacementsData'
 import { lastYearFor } from '@/lib/yearPlan'
 import { compareLevels, ladderMarks, neighbours, resolveLadders, type Mark, type ResolvedTrack, type Rung } from '@/lib/bookLadder'
@@ -34,7 +34,7 @@ const RUNG_STYLE: Record<Mark | 'none', string> = {
 
 export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear, terms, fail, onClose }: { p: Planner; ko: boolean; me: string; cls: string; grade: number; year: string; prevYear: string; terms: Term[]; fail: (e: string | null) => boolean; onClose: () => void }) {
   const defaultTerm: Term = terms.includes('year') ? 'year' : terms[0]
-  const [picks, setPicks] = useState<{ id: string; term: Term }[]>([])
+  const [picks, setPicks] = useState<{ id: string; term: Term; modules: string[] }[]>([])
   const [showOthers, setShowOthers] = useState(false)
   const [saving, setSaving] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -73,15 +73,23 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
   const shown = ladders.filter(l => l.tracks.some(t => t.groups.some(g => g.rungs.some(r => r.book))))
   const otherChoices = [...others].sort((a, b) => (seriesOf(a)?.name || '').localeCompare(seriesOf(b)?.name || '') || compareLevels(seriesOf(a)?.name || '', a.level_number, b.level_number) || a.title.localeCompare(b.title))
 
-  // The picked books, each with its own term; a pick whose book has gone (retired, removed) drops out.
+  // An anthology's (Into Reading's) modules, in book order, to choose which go on the plan when it is assigned.
+  const modulesOf = (b: CurriculumBook) => seriesOf(b)?.kind === 'anthology' ? groupByModule(p.units.filter(u => u.book_id === b.id)).filter(g => g.key !== 'other') : []
+  // The picked books, each with its own term (and, for an anthology, its modules); a pick whose book has gone (retired, removed) drops out.
   const chosen = picks.flatMap(x => {
     const book = p.books.find(b => b.id === x.id && b.status !== 'retired')
     const term = terms.includes(x.term) ? x.term : defaultTerm
-    return book ? [{ book, term, dup: mine.some(e => e.book_id === book.id && (e.term === term || e.term === 'year' || term === 'year')) }] : []
+    if (!book) return []
+    const groups = modulesOf(book)
+    return [{ book, term, groups, modules: x.modules, dup: mine.some(e => e.book_id === book.id && (e.term === term || e.term === 'year' || term === 'year')) }]
   })
   const isPicked = (id: string) => picks.some(x => x.id === id)
-  const toggle = (id: string) => setPicks(ps => ps.some(x => x.id === id) ? ps.filter(x => x.id !== id) : [...ps, { id, term: defaultTerm }])
+  const toggle = (id: string) => setPicks(ps => ps.some(x => x.id === id) ? ps.filter(x => x.id !== id) : [...ps, { id, term: defaultTerm, modules: [] }])
   const setTermOf = (id: string, term: Term) => setPicks(ps => ps.map(x => x.id === id ? { ...x, term } : x))
+  const toggleModule = (id: string, key: string) => setPicks(ps => ps.map(x => x.id !== id ? x : { ...x, modules: x.modules.includes(key) ? x.modules.filter(k => k !== key) : [...x.modules, key] }))
+  const setModules = (id: string, keys: string[]) => setPicks(ps => ps.map(x => x.id === id ? { ...x, modules: keys } : x))
+  // The modules this class had of a book last year, as a hint beside the module buttons ("last year: M1–M8").
+  const lastModules = (b: CurriculumBook) => last.placements.filter(x => x.book_id === b.id).map(x => planModules(p.pacing.filter(r => r.placement_id === x.id), p.units)).filter(Boolean).join(', ')
   const anyDup = chosen.some(c => c.dup)
   // Assigns every pick in turn; the ones that saved leave the list, a failed one stays with its error shown.
   const assign = async () => {
@@ -90,7 +98,8 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
     const done: string[] = []
     try {
       for (const c of chosen) {
-        const r = await assignBook({ book_id: c.book.id, english_class: cls, grade, academic_year: year, term: c.term }, me, nameOf(c.book))
+        const units = c.groups.filter(g => c.modules.includes(g.key)).flatMap(g => g.units)
+        const r = await assignBook({ book_id: c.book.id, english_class: cls, grade, academic_year: year, term: c.term }, me, nameOf(c.book), units)
         if (fail(r.error)) break
         done.push(c.book.id)
       }
@@ -225,14 +234,29 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
             )}
             {chosen.length > 0 && (
               <div className="flex gap-2 flex-wrap">
-                {chosen.map(c => (
-                  <span key={c.book.id} className={`inline-flex items-center gap-1.5 h-8 pl-2.5 pr-1 rounded border ${c.dup ? 'border-warn' : 'border-ink'} bg-paper-2 text-[length:calc(12.5px*var(--ts))] text-ink`}>
+                {chosen.map(c => {
+                  const lastMods = c.groups.length ? lastModules(c.book) : ''
+                  return (
+                  <span key={c.book.id} className={`inline-flex items-center gap-1.5 flex-wrap min-h-8 py-1 pl-2.5 pr-1 rounded border ${c.dup ? 'border-warn' : 'border-ink'} bg-paper-2 text-[length:calc(12.5px*var(--ts))] text-ink`}>
                     <b className="font-semibold">{nameOf(c.book)}</b>
                     <select value={c.term} onChange={e => setTermOf(c.book.id, e.target.value as Term)} aria-label={ko ? '기간' : 'Term'} className="h-6 px-1 bg-surface border border-rule-2 rounded text-[length:calc(12px*var(--ts))] text-ink">{terms.map(t => <option key={t} value={t}>{ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en}</option>)}</select>
+                    {c.groups.length > 0 && (
+                      <span className="inline-flex items-center gap-1 flex-wrap" role="group" aria-label={ko ? '모듈' : 'Modules'}>
+                        <span className={`${small} text-ink-3`}>{ko ? '모듈' : 'Modules'}</span>
+                        {c.groups.map(g => {
+                          const on = c.modules.includes(g.key)
+                          return <button key={g.key} type="button" aria-pressed={on} title={g.label} onClick={() => toggleModule(c.book.id, g.key)}
+                            className={`h-6 min-w-[30px] px-1 rounded border text-[length:calc(11.5px*var(--ts))] ${on ? 'bg-ink border-ink text-paper font-semibold' : 'bg-surface border-rule-2 text-ink-2 hover:text-ink'}`}>{g.key}</button>
+                        })}
+                        <button type="button" onClick={() => setModules(c.book.id, c.modules.length === c.groups.length ? [] : c.groups.map(g => g.key))} className={`${small} text-ink-3 hover:text-ink underline px-0.5`}>{c.modules.length === c.groups.length ? (ko ? '모두 빼기' : 'none') : (ko ? '모두' : 'all')}</button>
+                        {lastMods && <span className={`${small} text-ink-3`}>{ko ? `작년: ${lastMods}` : `last year: ${lastMods}`}</span>}
+                      </span>
+                    )}
                     {c.dup && <span className="text-[length:calc(11.5px*var(--ts))] text-warn">{ko ? '이미 배치됨' : 'already placed for this term'}</span>}
                     <button onClick={() => toggle(c.book.id)} aria-label={ko ? '빼기' : 'Unpick'} className="p-1 rounded text-ink-3 hover:text-ink hover:bg-surface"><X size={12} /></button>
                   </span>
-                ))}
+                  )
+                })}
               </div>
             )}
             <div className="flex items-center gap-3 flex-wrap">
