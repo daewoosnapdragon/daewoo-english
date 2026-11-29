@@ -5,18 +5,15 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot, getKSTDateString } from '@/lib/utils'
-import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
 import { STRANDS, STRAND_LABEL, bookName, bookTone, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
-import { TERM_LABEL, academicYears, addDays, aimWeek, mondayOf, curriculumStart, holidayWeeks, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, viewWeeks, type CurriculumPlacement, type HolidayCounts, type Term } from '@/lib/curriculumPacing'
-import { drawLine, findAnchors, schoolWeekLabels, stretchModule, type Anchor, type ClassTap } from '@/lib/classDrift'
-import { fetchTaps } from '@/lib/classDriftData'
-import { fetchLinked } from '@/lib/lessonSyncData'
-import type { LinkedDay } from '@/lib/lessonSync'
-import { changedWeeks, classKey, columnOfTeaching, fillYearWeeks, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels } from '@/lib/yearPlan'
+import { TERM_LABEL, academicYears, addDays, aimWeek, mondayOf, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
+import { schoolWeekLabels, stretchModule } from '@/lib/classDrift'
+import { changedWeeks, classKey, columnOfTeaching, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels } from '@/lib/yearPlan'
 import { followOnStarts, othersOnBook, zoomWindow } from '@/lib/classPlan'
 import { patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
+import { useClassDrift, type Hol } from './useClassDrift'
 import UnitPanel from './UnitPanel'
 import PlanSidebar, { SIDEBAR_GRADE_KEY } from './PlanSidebar'
 import { ChevronLeft, ChevronRight, Loader2, RotateCcw, Trash2 } from 'lucide-react'
@@ -71,7 +68,6 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).map(w => /^
  *  `w0` is the book's weeks as drawn (re-anchored when the class has moved). `k`: the first unit an end drag spreads over, the unit before a line, or the first unit slid;
  *  `to`: the last unit slid, or a module's last story for the line after it. `anth`: an Into Reading book, whose stories may stay in half weeks. */
 interface Drag { plId: string; kind: 'end' | 'div' | 'move'; k: number; to?: number; w0: number[]; grade: number; x0: number; col0: number; width: number; wc: number; anth: boolean }
-interface Hol { hc: HolidayCounts; cols: Set<number>; names: Map<number, string>; sets: { spring: Set<number>; fall: Set<number> } }
 /** A bar: a unit, or a module of an anthology. `labels` longest first; bars of one `kind` (Unit n, SL n, module) take the same form across a row. */
 interface Seg { key: string; labels: string[]; kind: 'free' | 'unit' | 'sl' | 'mod'; alt: boolean; title: string; from: number; to: number }
 type Row = { key: string; grade: number; strand: Strand }
@@ -156,36 +152,20 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     apply(); window.addEventListener('hashchange', apply); return () => window.removeEventListener('hashchange', apply)
   }, [])
 
-  // Both halves always: a half with no dates in Settings is assumed (and shaded).
-  const { yw, assumed } = useMemo(() => fillYearWeeks(semesters, theYear), [semesters, theYear])
-  const weeks = useMemo(() => viewWeeks(yw, 'year'), [yw])
+  // The drag's draft (declared here so the drawn lines below follow it live).
+  const [draft, setDraftState] = useState<{ id: string; weeks: number[] } | null>(null)
+  const draftRef = useRef<{ id: string; weeks: number[] } | null>(null)
+  const setDraft = (d: { id: string; weeks: number[] } | null) => { draftRef.current = d; setDraftState(d) }
+  // The year's weeks (both halves always: a half with no dates in Settings is assumed, and shaded), each grade's holiday weeks,
+  // where the class is (linked lesson-plan rows and taps) and each book's drawn line: shared with Lesson Plans.
+  const drift = useClassDrift(p, cls, theYear, { draft })
+  const { yw, assumed, weeks, hol, anchorOf, drawnOn, drawnOf } = drift
   const N = weeks.length
   const springCols = yw.spring.length
   // The zoom is a window over the year's columns; all the maths stays in year columns.
   const { c0, c1 } = zoomWindow(zoom, springCols, N)
   const WC = Math.max(1, c1 - c0)
 
-  // Each grade's days off: three or more in a week make it a holiday week, which is hatched and not counted.
-  const [away, setAway] = useState<Record<number, AwayDay[]>>({})
-  useEffect(() => {
-    const from = yw.spring[0]?.monday, to = yw.fall[yw.fall.length - 1]?.friday
-    if (!from || !to) { setAway({}); return }
-    let on = true
-    Promise.all(GRADES.map(g => loadAwayDays(from, to, g).then(a => [g, a] as const))).then(all => { if (on) setAway(Object.fromEntries(all)) })
-    return () => { on = false }
-  }, [yw])
-  const hol = useMemo(() => {
-    const out: Record<number, Hol> = {}
-    for (const g of GRADES) {
-      const a = away[g] || []
-      const hs = holidayWeeks(a, yw.spring, curriculumStart(semesters, theYear, 'spring')), hf = holidayWeeks(a, yw.fall, curriculumStart(semesters, theYear, 'fall'))
-      const names = new Map<number, string>()
-      hs.forEach((nm, n) => names.set(n, nm))
-      hf.forEach((nm, n) => names.set(n + yw.spring.length, nm))
-      out[g] = { hc: { spring: hs.size, fall: hf.size }, cols: new Set(names.keys()), names, sets: { spring: new Set(hs.keys()), fall: new Set(hf.keys()) } }
-    }
-    return out
-  }, [away, yw, semesters, theYear])
   // Level tests: the end of each grading period, as a column of the year.
   const pins = useMemo(() => levelTestDates(semesters, theYear).map(t => {
     const i = weeks.findIndex(w => t.date >= w.monday && t.date <= addDays(w.monday, 6))
@@ -199,34 +179,6 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   /** "IR 2": what fits beside another book on one line; the full name is in its tooltip. */
   const shortOf = (pl: CurriculumPlacement) => { const b = bookOf(pl), se = seriesOf(b); if (!b) return '?'; const lv = (b.level_number || '').trim(); return [se ? initials(se.name) : '', lv.length <= 7 ? lv : ''].filter(Boolean).join(' ') || bookName(b, se) }
   const mine = theYear ? p.placements.filter(x => x.english_class === cls && x.academic_year === theYear && x.is_master) : []
-
-  // ─── Where the class is: linked lesson-plan rows (five grades) and We're on this now taps, for this class and year ───
-  // Kept with the class and year they were read for, so a reply for another class (or a late one) is never used.
-  const driftKey = `${cls}|${theYear}`
-  const [drift, setDrift] = useState<{ key: string; linked: { grade: number; days: LinkedDay[] }[]; taps: ClassTap[]; missing: boolean } | null>(null)
-  const [driftTick, setDriftTick] = useState(0)
-  const mineIds = mine.map(x => x.id).sort().join(',')
-  const yFrom = yw.spring[0]?.monday || yw.fall[0]?.monday, yLast = yw.fall[yw.fall.length - 1]?.monday || yw.spring[yw.spring.length - 1]?.monday
-  useEffect(() => {
-    if (p.loading) return
-    if (!theYear || !yFrom || !yLast) { setDrift({ key: driftKey, linked: [], taps: [], missing: false }); return }
-    let on = true
-    const to = addDays(yLast, 6)
-    Promise.all([
-      Promise.all(GRADES.map(g => fetchLinked(cls, g, yFrom, to).catch(() => [] as LinkedDay[]).then(days => ({ grade: g, days })))),
-      fetchTaps(mineIds ? mineIds.split(',') : []).catch(() => ({ data: [] as ClassTap[], missing: false, error: null })),
-    ]).then(([linked, t]) => { if (on) setDrift({ key: driftKey, linked, taps: t.data, missing: t.missing }) })
-      // Should the load fail, the plan is drawn as saved.
-      .catch(() => { if (on) setDrift({ key: driftKey, linked: [], taps: [], missing: false }) })
-    return () => { on = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [driftKey, yFrom, yLast, mineIds, driftTick, p.loading])
-  // The lanes wait for this class and year's rows and taps (so the bars never jump once they arrive); a tap read again keeps the drawing meanwhile.
-  const live = drift && drift.key === driftKey ? drift : null
-  /** Per book of this class: where the class is (latest unit with a lesson-plan row, or a tap). Only drawn when its week is in this year's columns. */
-  const anchors = useMemo(() => live ? findAnchors({ linked: live.linked, taps: live.taps, placements: mine, pacing: p.pacing, today: localToday() }) : new Map<string, Anchor>(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [live, p.placements, p.pacing, cls, theYear])
 
   const fail = (e: string | null) => { if (e) showToast(e); return !!e }
   const step = (d: number) => { const i = PLACED_ENGLISH_CLASSES.indexOf(cls as any); setCls(PLACED_ENGLISH_CLASSES[(i + d + PLACED_ENGLISH_CLASSES.length) % PLACED_ENGLISH_CLASSES.length]) }
@@ -264,9 +216,6 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
 
   // ─── Dragging ───
   const [drag, setDrag] = useState<Drag | null>(null)
-  const [draft, setDraftState] = useState<{ id: string; weeks: number[] } | null>(null)
-  const draftRef = useRef<{ id: string; weeks: number[] } | null>(null)
-  const setDraft = (d: { id: string; weeks: number[] } | null) => { draftRef.current = d; setDraftState(d) }
   const [tip, setTip] = useState<{ x: number; y: number; pl: string } | null>(null)
   const [saving, setSaving] = useState(false)
   // The year's lane width, to choose bar labels that fit (a label that does not fit takes its shorter form).
@@ -288,33 +237,14 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   // A book's rows in plan order, read once per render (every line's drawing asks for them several times).
   const rowsCache = new Map<string, ReturnType<typeof masterRows>>()
   const rowsOf = (plId: string) => { let r = rowsCache.get(plId); if (!r) { r = masterRows(p.pacing, plId).sort((a, b) => a.sort_order - b.sort_order); rowsCache.set(plId, r) } return r }
-  /** The weeks a book is drawn from before re-anchoring: its stored lengths, or while it is dragged its draft. */
-  const weeksOf = (plId: string) => draft && draft.id === plId ? draft.weeks : rowsOf(plId).map(r => Math.max(0.5, Number(r.weeks) || 0))
   const suggestedWeeks = (plId: string) => rowsOf(plId).map(r => p.units.find(u => u.id === r.unit_id)?.default_weeks || 2)
   const suggestedOf = (plId: string) => sumOf(suggestedWeeks(plId))
 
   /** Where a book's term starts, in year teaching weeks: where it starts unless a book before it on the line runs on, and for its term's end and its aim date. */
   const termBase = (pl: CurriculumPlacement) => viewShift(pl.term, 'year', yw, hol[pl.grade].hc)
-  /** Where the class is in a book, when it can be drawn: its anchor unit on the plan (index in plan order) and the anchor week's start in year teaching weeks.
-   *  A week outside this year's columns (another year shown), or a unit taken off the plan, changes nothing. */
-  const anchorOf = (pl: CurriculumPlacement): { anchor: Anchor; index: number; start: number } | null => {
-    const a = anchors.get(pl.id), h = hol[pl.grade]
-    if (!a || !h) return null
-    const col = weeks.findIndex(w => w.monday === a.monday) + 1
-    const index = rowsOf(pl.id).findIndex(r => r.unit_id === a.unitId)
-    if (col < 1 || index < 0) return null
-    return { anchor: a, index, start: teachingAtColumn(col - 1, h.cols, N) }
-  }
 
   // ─── Follow-on: books on one subject line run one after another ───
   const lineOf = (grade: number, strand: Strand) => mine.filter(x => x.grade === grade && strandOf(x) === strand)
-  /** Each book on a line as drawn: its start in year teaching weeks, and its weeks and review weeks, re-anchored where the class has moved (drawn only, never saved).
-   *  A dragged book is drawn from its draft, so the books after it move live. */
-  const drawnOn = (grade: number, strand: Strand) => drawLine(lineOf(grade, strand).map(pl => {
-    const an = anchorOf(pl)
-    return { id: pl.id, base: termBase(pl), created_at: pl.created_at, weeks: weeksOf(pl.id), reviews: rowsOf(pl.id).map(reviewOf), anchor: an ? { index: an.index, start: an.start } : undefined }
-  }))
-  const drawnOf = (pl: CurriculumPlacement) => drawnOn(pl.grade, strandOf(pl)).get(pl.id) ?? { start: termBase(pl), weeks: weeksOf(pl.id), reviews: rowsOf(pl.id).map(reviewOf) }
   /** Where each book on a line starts, in year teaching weeks. */
   const startsOn = (grade: number, strand: Strand) => new Map(Array.from(drawnOn(grade, strand), ([id, d]) => [id, d.start] as const))
   /** A book's drawn length with its review weeks. */
@@ -744,7 +674,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
         <PlanSidebar p={p} cls={cls} year={theYear} grade={sbGrade} onGrade={pickSbGrade} canEdit={canEdit} ko={ko} me={currentTeacher?.id || ''} fail={fail} />
         {/* One table: a section per grade, a line per subject with its books across the year */}
         <section ref={tableRef} className="flex-1 min-w-0 border border-rule rounded bg-surface overflow-x-auto">
-          {!live ? <Loading rows={5} /> : <div className="min-w-[860px]" role="table" aria-label={ko ? `${cls} 학급 계획` : `${cls} class plan`}>
+          {!drift.live ? <Loading rows={5} /> : <div className="min-w-[860px]" role="table" aria-label={ko ? `${cls} 학급 계획` : `${cls} class plan`}>
             <div role="row" className="grid border-b border-rule bg-paper text-[length:calc(11.5px*var(--ts))] text-ink-3" style={{ gridTemplateColumns: COLS }}>
               <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? '학년' : 'Gr'}</div>
               <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? '과목' : 'Subject'}</div>
@@ -803,7 +733,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     // We're on this now marks this week: only when this week is one of the year shown.
                     const thisMonday = mondayOf(localToday())
                     return <div role="row"><div role="cell"><UnitPanel p={p} pl={pl} rows={rowsShown} from={from} to={Math.max(...alive)} canEdit={canEdit} ko={ko} onClose={() => setOpenBar(null)} fail={fail} weekSpan={weekSpan}
-                      anchor={an?.anchor} tapsMissing={!!live?.missing} canTap={weeks.some(w => w.monday === thisMonday)} onTapsChanged={() => setDriftTick(t => t + 1)} /></div></div>
+                      anchor={an?.anchor} tapsMissing={drift.tapsMissing} canTap={weeks.some(w => w.monday === thisMonday)} onTapsChanged={drift.reload} /></div></div>
                   })()}
                 </Fragment>
               )
