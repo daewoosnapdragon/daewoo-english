@@ -313,8 +313,9 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const breakOf = (pl: CurriculumPlacement) => hol[pl.grade] ? viewShift('fall', 'year', yw, hol[pl.grade].hc) : Infinity
   /** Starts a drag on a book's end, a line between bars or a bar, measured against the book's own lane. */
   const startDrag = (e: React.PointerEvent, d: Omit<Drag, 'x0' | 'width' | 'wc' | 'room' | 'stopBy' | 'over' | 'targets'>) => {
-    if (!canEdit || saving) return
+    // Always: a grab (even while the last change is saving) never starts selecting the text on the page.
     e.preventDefault()
+    if (!canEdit || saving) return
     const track = (e.currentTarget as HTMLElement).closest('[data-track]') as HTMLElement | null
     if (!track) return
     const r = track.getBoundingClientRect()
@@ -559,7 +560,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     const room = (L: number, R: number) => tl ? barH - 14 : (R - L) / WC * trackW - 10
     const barCls = `absolute top-[15px] rounded-[4px] text-[length:calc(11px*var(--ts))] font-semibold overflow-hidden whitespace-nowrap text-left ${tl ? 'py-1.5 leading-none [writing-mode:vertical-rl] rotate-180 flex items-center' : 'px-1 leading-[20px]'}`
     return (
-      <div data-track className="absolute inset-0" style={{ marginRight: TRACK_PAD }}>
+      <div data-track className="absolute inset-0 select-none" style={{ marginRight: TRACK_PAD }}>
         {/* The zoom's window: everything drawn in columns is clipped to it. */}
         <div className="absolute inset-0 overflow-hidden">
           {backdrop(r.grade)}
@@ -663,8 +664,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'div', k: k0, to: k, w0: w.slice(), grade: r.grade, col0: col, anth: anthology, group,
                     bar: [k0, k], prev: null, next: [nx.from, nx.to], gBar: grainOfSeg(sg, anthology), gPrev: 1, gNext: grainOfSeg(nx, anthology),
                     edges: [shift + at[k] + w[k], shift + at[k] + w[k] + (rv[k] || 0)] })}
-                  className="absolute top-[13px] w-[10px] -ml-[5px] cursor-col-resize z-[3] group touch-none" style={{ left: pos(col), height: barH + 4 }}>
-                  <span className="absolute left-[4px] top-1 bottom-1 w-[2px] rounded bg-ink opacity-0 group-hover:opacity-70" />
+                  className="absolute top-[13px] w-[18px] -ml-[9px] cursor-col-resize z-[3] group touch-none" style={{ left: pos(col), height: barH + 4 }}>
+                  <span className="absolute left-[8px] top-1 bottom-1 w-[2px] rounded bg-ink opacity-0 group-hover:opacity-70" />
                 </span>
               })}
               {drags && rowsP.length > 0 && segs.length > 0 && endCol > c0 + 1e-9 && endCol <= c1 + 1e-9 && (
@@ -693,7 +694,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     void save(pl, toSave(pl, r.weeks), 'stretched on the class plan')
                   }}
                   onBlur={hideKeyStop}
-                  className="absolute top-[10px] w-[14px] -ml-[7px] cursor-ew-resize z-[5] flex items-center justify-center touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" style={{ left: pos(endCol), height: barH + 10 }}>
+                  className="absolute top-[10px] w-[22px] -ml-[11px] cursor-ew-resize z-[5] flex items-center justify-center touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" style={{ left: pos(endCol), height: barH + 10 }}>
                   <span className="w-[6px] rounded-sm" style={{ height: barH, background: tone.text, boxShadow: '0 0 0 2px rgb(var(--white))' }} />
                 </button>
               )}
@@ -724,7 +725,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       <div key={pl.id + o.id} role="row" className="grid border-b border-rule/50 bg-paper/40" style={{ gridTemplateColumns: COLS, height: OTHER_H }}>
         <div role="cell" className="pl-4 pr-2 flex items-center min-w-0 text-[length:calc(11px*var(--ts))] text-ink-3 leading-none"><span className="truncate" title={tip}>↳ {o.english_class} G{o.grade}{multi ? ` · ${shortOf(pl)}` : ''}</span></div>
         <div role="cell" className="relative">
-          <div data-track className="relative h-full" style={{ marginRight: TRACK_PAD }}>
+          <div data-track className="relative h-full select-none" style={{ marginRight: TRACK_PAD }}>
             <div className="absolute inset-0 overflow-hidden">
               {backdrop(o.grade)}
               {total > 0 && L < c1 && R > c0 && L < stop - 1e-9 && <div title={tip} className="absolute top-[2px] bottom-[2px] rounded-[3px] border border-dashed pointer-events-none" style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, borderColor: tone.text, background: tone.alt, opacity: 0.55 }} />}
