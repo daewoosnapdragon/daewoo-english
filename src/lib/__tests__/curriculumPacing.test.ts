@@ -179,7 +179,7 @@ describe('the curriculum start date', () => {
   })
 })
 
-import { planModules } from '../curriculumPacing'
+import { planModules, planModuleKeys } from '../curriculumPacing'
 describe('planModules', () => {
   const u = (id: string, title: string) => ({ id, title } as CurriculumUnit)
   const units = [u('a', 'M9 W1 · Story'), u('b', 'M9 W2 · Story'), u('c', 'M10 W1 · Story'), u('d', 'M1 W1 · Story'), u('e', 'M3 W1 · Story'), u('f', 'M4 W2 · Story'), u('g', 'Unit 3 · Plain')]
@@ -193,5 +193,9 @@ describe('planModules', () => {
     expect(planModules([r('g', 0)], units)).toBe('')
     expect(planModules([], units)).toBe('')
     expect(planModules([r('a', 0), r('c', 1, 'teacher')], units)).toBe('M9')
+  })
+  it('lists the module keys in order, once each', () => {
+    expect(planModuleKeys([r('f', 0), r('d', 1), r('e', 2), r('e', 3)], units)).toEqual(['M1', 'M3', 'M4'])
+    expect(planModuleKeys([r('g', 0), r('a', 1, 'teacher')], units)).toEqual([])
   })
 })

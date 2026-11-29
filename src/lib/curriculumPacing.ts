@@ -341,8 +341,8 @@ export function groupByModule<T extends { title: string; sort_order: number }>(u
   return out
 }
 
-/** The modules a plan's master rows cover, as ranges in module order ("M9–M10", "M1, M3–M4"); '' when none of its units sits in a module. */
-export function planModules(rows: CurriculumPacing[], units: Pick<CurriculumUnit, 'id' | 'title'>[]): string {
+/** The module keys a plan's master rows cover, in module order (['M1', 'M3', 'M4']); [] when none of its units sits in a module. */
+export function planModuleKeys(rows: CurriculumPacing[], units: Pick<CurriculumUnit, 'id' | 'title'>[]): string[] {
   const nums = new Set<number>()
   for (const r of rows) {
     if (r.owner !== 'master') continue
@@ -350,7 +350,12 @@ export function planModules(rows: CurriculumPacing[], units: Pick<CurriculumUnit
     const k = u ? sectionKey(u.title) : 'other'
     if (/^M\d+$/.test(k)) nums.add(Number(k.slice(1)))
   }
-  const sorted = Array.from(nums).sort((a, b) => a - b)
+  return Array.from(nums).sort((a, b) => a - b).map(n => `M${n}`)
+}
+
+/** Module keys as ranges in module order: ['M1','M3','M4'] reads "M1, M3–M4". */
+export function moduleRanges(keys: string[]): string {
+  const sorted = keys.map(k => Number(k.slice(1))).filter(n => !isNaN(n)).sort((a, b) => a - b)
   const out: string[] = []
   for (let i = 0; i < sorted.length; i++) {
     let j = i
@@ -359,4 +364,9 @@ export function planModules(rows: CurriculumPacing[], units: Pick<CurriculumUnit
     i = j
   }
   return out.join(', ')
+}
+
+/** The modules a plan's master rows cover, as ranges in module order ("M9–M10", "M1, M3–M4"); '' when none of its units sits in a module. */
+export function planModules(rows: CurriculumPacing[], units: Pick<CurriculumUnit, 'id' | 'title'>[]): string {
+  return moduleRanges(planModuleKeys(rows, units))
 }
