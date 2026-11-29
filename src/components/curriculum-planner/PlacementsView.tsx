@@ -71,9 +71,10 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
       <button key={pl.id} onClick={() => { setOpen(on ? null : pl.id); setPlacing(null); setCopying(null) }}
         className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${TERM_LABEL[pl.term].en}`}>
         <span className="font-display text-[length:calc(15px*var(--ts))] leading-none shrink-0" style={{ color }}>{levelShort(book?.level_number) || '·'}</span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[length:calc(11.5px*var(--ts))] font-medium text-ink truncate">{se?.name || '?'}</span>
-          <span className={`block text-[length:calc(11.5px*var(--ts))] truncate ${mods ? 'text-ink-2 font-medium' : 'text-ink-3'}`}>{sub}</span>
+        {/* One line, so every chip is the same height and a subject's books stay level across the grades. */}
+        <span className="min-w-0 flex-1 truncate text-[length:calc(11.5px*var(--ts))]">
+          <span className="font-medium text-ink">{se?.name || '?'}</span>
+          {sub && <span className={mods ? 'text-ink-2 font-medium' : 'text-ink-3'}> {sub}</span>}
         </span>
         {showTags && <span className={`shrink-0 text-[length:calc(11.5px*var(--ts))] font-semibold px-1 rounded ${pl.term === 'year' ? 'bg-ink text-paper' : 'bg-paper-3 text-ink-2'}`}>{TERM_TAG[pl.term]}</span>}
       </button>
