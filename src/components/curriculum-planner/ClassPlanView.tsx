@@ -4,158 +4,292 @@ import Loading from '@/components/brand/Loading'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
-import { getKSTDateString } from '@/lib/utils'
+import { classDot, getKSTDateString } from '@/lib/utils'
 import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
-import { changedWeeks, moveBoundary, teachingAtColumnOpen, unitLabels } from '@/lib/yearPlan'
-import { STRANDS, bookName, bookTone, colorHex, splitUnitTitle, unitCount } from '@/lib/curriculumCore'
-import { TERM_LABEL, academicYears, aimWeek, barsForView, curriculumStart, halfOf, holidayWeeks, layoutPacing, masterRows, placementLength, teachingToColumns, termDates, todayPosition, totalWeeks, viewWeeks, viewsFor, yearWeeks, type CurriculumPlacement, type View } from '@/lib/curriculumPacing'
-import { unitBank } from '@/lib/planLinks'
-import { patchMasterRows } from '@/lib/curriculumPlacementsData'
-import { standardInfo, standardTitle } from '@/lib/standardText'
+import { STRANDS, STRAND_LABEL, bookName, bookTone, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
+import { TERM_LABEL, academicYears, addDays, aimWeek, curriculumStart, holidayWeeks, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, viewWeeks, type CurriculumPlacement, type HolidayCounts, type Term } from '@/lib/curriculumPacing'
+import { changedWeeks, classKey, columnOfTeaching, fillYearWeeks, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels } from '@/lib/yearPlan'
+import { followOnStarts, zoomWindow } from '@/lib/classPlan'
+import { patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
+import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
-import { Check, ExternalLink, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2, RotateCcw, Trash2 } from 'lucide-react'
 
-// ─── Class plans ─────────────────────────────────────────────────
-// One class and grade: a lane per book, each unit a bar at its suggested
-// length, end to end from the start of the term. Holiday weeks from the
-// school calendar are hatched and skipped. A line marks today and a flag
-// each book's aim date. Click a unit for its lessons, objectives and files.
-// Drag a unit's right end to make it longer or shorter; the units after it
-// move along. Teachers drag their own class, admin any class. The rows are the
-// same ones the Year plan draws, so it follows. Books are added on the Year
-// plan or Books by class. Design: docs/superpowers/specs/2026-11-28-curriculum-page-cleanup-design.md
+// ─── Class plans: the one pacing screen ──────────────────────────────────
+// One class at a time (‹ Daisy ›, or the arrow keys), every grade a section
+// that folds to a strip of its books. An open grade has a line per subject
+// with its books across the year; books on one line follow on (each starts
+// where the one before it ends, in the order they were assigned). Year shows
+// spring and fall (a half with no dates in Settings is assumed and shaded);
+// Spring or Fall zooms to that half with week dates. Into Reading by module,
+// phonics by pattern, level tests as dashed lines tagged with the unit each
+// book is on, aim dates as flags, and overflow past the term or year in red.
+// The class's own teacher, admin and head teachers drag a book's end to
+// stretch it (units share the time evenly), the line after a unit to lengthen
+// it (the rest move along), or a unit to move just that unit; everyone else
+// sees it read-only. Books are assigned on Books by class.
+// Design: docs/superpowers/specs/2026-11-29-class-plans-one-screen-design.md
 
 const sel = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink'
+const btnBase = 'h-8 px-2.5 rounded border text-[length:calc(12.5px*var(--ts))] inline-flex items-center gap-1.5 whitespace-nowrap'
+const btn = `${btnBase} border-rule-2 text-ink-2 hover:text-ink`
 const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10)
 const fmtDay = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-const LABEL_W = 190
-const COL_MIN = 34
-const GRADE_KEY = 'daewoo_plan_grade'
+const fmtMonth = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })
+/** The table's columns: grade, subject, the line's books, then the year. */
+const COLS = '52px 84px minmax(150px, 210px) minmax(480px, 1fr)'
+const TRACK_PAD = 80          // right of the last week: room for a long book's handle and its overflow marker
+const TALL_ROW = 116          // a phonics row with many units: room for a pattern written up its bar
+const STRIP = 6               // a folded grade: one strip this tall per book, a line per subject
+const ZOOM_KEY = 'classplan-zoom'
+const openKey = (cls: string) => `classplan-open:${cls}`
+type Zoom = 'year' | 'spring' | 'fall'
+const ZOOMS: Zoom[] = ['year', 'spring', 'fall']
+const sumOf = (a: number[]) => a.reduce((x, y) => x + y, 0)
+/** Ruler for bar labels: the width of a label in the bars' own type. */
+const ctx2d = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
+const textWidth = (t: string, px: number) => { if (!ctx2d) return t.length * px * 0.6; ctx2d.font = `600 ${px}px ${getComputedStyle(document.body).fontFamily}`; return ctx2d.measureText(t).width }
+/** "Into Reading" → "IR", "Science of Reading" → "SoR", "Hand in Hand" → "HiH". */
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).map(w => /^(of|in|and|the)$/i.test(w) ? w[0].toLowerCase() : w[0].toUpperCase()).join('')
 
-/** A drag on a unit's right end: the book's lengths when it started, the unit, and where the pointer and that end were. */
-interface Drag { plId: string; k: number; w0: number[]; x0: number; col0: number; colW: number; name: string }
+/** A drag in progress: where the pointer and the book's end were when it started, the lane it is measured against, and the zoom's window (year columns c0, c0 + wc). */
+interface Drag { plId: string; kind: 'end' | 'div' | 'move'; k: number; to?: number; w0: number[]; rv0: number[]; shift: number; grade: number; x0: number; col0: number; left: number; width: number; c0: number; wc: number }
+interface Hol { hc: HolidayCounts; cols: Set<number>; names: Map<number, string>; sets: { spring: Set<number>; fall: Set<number> } }
+/** A bar: a unit, or a module of an anthology. `labels` longest first; bars of one `kind` (Unit n, SL n, module) take the same form across a row. */
+interface Seg { key: string; labels: string[]; kind: 'free' | 'unit' | 'sl' | 'mod'; alt: boolean; title: string; from: number; to: number }
+type Row = { key: string; grade: number; strand: Strand }
 
-/** The class, grade, year and view a link asks for: #plans?cls=Daisy&grade=2&year=2026&view=fall. */
-function readLink(): { cls?: string; grade?: number; year?: string; view?: string } {
+/** The class, grade and year a link asks for: #plans?cls=Daisy&grade=2&year=2027-2028 (All classes this week's "Open plan"). */
+function readLink(): { cls?: string; grade?: number; year?: string } {
   if (typeof window === 'undefined') return {}
-  const q = (window.location.hash || '').split('?')[1]
-  if (!q) return {}
+  const [path, q] = (window.location.hash || '').replace(/^#/, '').split('?')
+  if (!q || (path !== 'plans' && path !== 'year')) return {}
   const sp = new URLSearchParams(q)
-  return { cls: sp.get('cls') || undefined, grade: Number(sp.get('grade')) || undefined, year: sp.get('year') || undefined, view: sp.get('view') || undefined }
+  return { cls: sp.get('cls') || undefined, grade: Number(sp.get('grade')) || undefined, year: sp.get('year') || undefined }
 }
+/** The grades left open for a class in this browser, or null on a first visit. */
+function readOpen(cls: string): number[] | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(openKey(cls)) || 'null')
+    return Array.isArray(v) ? v.filter(g => (GRADES as number[]).includes(g)) : null
+  } catch { return null }
+}
+function writeOpen(cls: string, grades: number[]) { try { localStorage.setItem(openKey(cls), JSON.stringify(grades)) } catch { /* private mode */ } }
 
-export default function ClassPlanView() {
+export default function ClassPlanView({ year, onYear }: { year: string; onYear: (y: string) => void }) {
   const { currentTeacher, language, semesters, activeSemester, showToast, sp } = useApp()
   const ko = language === 'ko'
   const p = usePlanner()
   const canManage = currentTeacher?.role === 'admin' || !!currentTeacher?.is_head_teacher
   const today = getKSTDateString()
   const ownClass = currentTeacher && (PLACED_ENGLISH_CLASSES as string[]).includes(currentTeacher.english_class) ? currentTeacher.english_class : PLACED_ENGLISH_CLASSES[0]
-  const years = useMemo(() => { const ys = academicYears(semesters); if (activeSemester && !ys.includes(activeSemester.academic_year)) ys.unshift(activeSemester.academic_year); return ys }, [semesters, activeSemester])
+  const theYear = year
+  const years = useMemo(() => {
+    const ys = academicYears(semesters)
+    if (activeSemester && !ys.includes(activeSemester.academic_year)) ys.unshift(activeSemester.academic_year)
+    if (theYear && !ys.includes(theYear)) ys.unshift(theYear)
+    return ys
+  }, [semesters, activeSemester, theYear])
 
   const [cls, setCls] = useState<string>(ownClass)
-  const [grade, setGrade] = useState<number>(() => { try { const g = Number(localStorage.getItem(GRADE_KEY)); return (GRADES as number[]).includes(g) ? g : 1 } catch { return 1 } })
-  const [year, setYear] = useState<string>('')
-  const [viewPick, setViewPick] = useState<View | null>(null)
-  useEffect(() => { try { localStorage.setItem(GRADE_KEY, String(grade)) } catch { /* private mode */ } }, [grade])
-  // A link from All classes this week opens on its class, grade, year and view.
+  // A teacher changes their own class's plan; admin and head teachers any class. Everyone can look.
+  const canEdit = canManage || currentTeacher?.english_class === cls
+  const [zoom, setZoom] = useState<Zoom>(() => { try { const z = localStorage.getItem(ZOOM_KEY); return (ZOOMS as string[]).includes(z || '') ? z as Zoom : 'year' } catch { return 'year' } })
+  useEffect(() => { try { localStorage.setItem(ZOOM_KEY, zoom) } catch { /* private mode */ } }, [zoom])
+
+  // Which grades are open, per class, remembered in this browser; every grade on a first visit.
+  const [openMap, setOpenMap] = useState<Record<string, number[]>>({})
+  const openGrades = openMap[cls] ?? readOpen(cls) ?? [...GRADES]
+  const toggleGrade = (g: number) => {
+    const next = GRADES.filter(x => x === g ? !openGrades.includes(g) : openGrades.includes(x))
+    setOpenMap(m => ({ ...m, [cls]: next })); writeOpen(cls, next)
+  }
+  // A link (#plans?cls=&grade=&year=) opens on its class and year with that grade's section open.
+  const clsRef = useRef(cls); clsRef.current = cls
+  const onYearRef = useRef(onYear); onYearRef.current = onYear
   useEffect(() => {
     const apply = () => {
       const l = readLink()
-      if (l.cls && (PLACED_ENGLISH_CLASSES as string[]).includes(l.cls)) setCls(l.cls)
-      if (l.grade && (GRADES as number[]).includes(l.grade)) setGrade(l.grade)
-      if (l.year) setYear(l.year)
-      if (l.view === 'spring' || l.view === 'fall' || l.view === 'year') setViewPick(l.view)
+      if (l.year) onYearRef.current(l.year)
+      const c = l.cls && (PLACED_ENGLISH_CLASSES as string[]).includes(l.cls) ? l.cls : clsRef.current
+      if (c !== clsRef.current) setCls(c)
+      const g = l.grade
+      if (g && (GRADES as number[]).includes(g)) setOpenMap(m => {
+        const now = m[c] ?? readOpen(c) ?? [...GRADES]
+        if (now.includes(g)) return m
+        const next = GRADES.filter(x => x === g || now.includes(x))
+        writeOpen(c, next)
+        return { ...m, [c]: next }
+      })
     }
     apply(); window.addEventListener('hashchange', apply); return () => window.removeEventListener('hashchange', apply)
   }, [])
-  const theYear = year || activeSemester?.academic_year || years[0] || ''
-  const yw = useMemo(() => yearWeeks(semesters, theYear), [semesters, theYear])
-  const views = useMemo(() => viewsFor(yw), [yw])
-  const view: View = viewPick && views.includes(viewPick) ? viewPick : views.includes(halfOf(semesters, theYear, today)) ? halfOf(semesters, theYear, today) : views[0]
-  const weeks = useMemo(() => viewWeeks(yw, view), [yw, view])
+
+  // Both halves always: a half with no dates in Settings is assumed (and shaded).
+  const { yw, assumed } = useMemo(() => fillYearWeeks(semesters, theYear), [semesters, theYear])
+  const weeks = useMemo(() => viewWeeks(yw, 'year'), [yw])
   const N = weeks.length
+  const springCols = yw.spring.length
+  // The zoom is a window over the year's columns; all the maths stays in year columns.
+  const { c0, c1 } = zoomWindow(zoom, springCols, N)
+  const WC = Math.max(1, c1 - c0)
 
-  // This grade's days off for the year: three or more in a week make it a holiday week.
-  const [away, setAway] = useState<AwayDay[]>([])
+  // Each grade's days off: three or more in a week make it a holiday week, which is hatched and not counted.
+  const [away, setAway] = useState<Record<number, AwayDay[]>>({})
   useEffect(() => {
-    const s = termDates(semesters, theYear, 'spring'), f = termDates(semesters, theYear, 'fall')
-    const from = s.start || f.start, to = f.end || s.end
-    if (!from || !to) { setAway([]); return }
+    const from = yw.spring[0]?.monday, to = yw.fall[yw.fall.length - 1]?.friday
+    if (!from || !to) { setAway({}); return }
     let on = true
-    loadAwayDays(from, to, grade).then(a => { if (on) setAway(a) })
+    Promise.all(GRADES.map(g => loadAwayDays(from, to, g).then(a => [g, a] as const))).then(all => { if (on) setAway(Object.fromEntries(all)) })
     return () => { on = false }
-  }, [semesters, theYear, grade])
+  }, [yw])
   const hol = useMemo(() => {
-    const hs = holidayWeeks(away, yw.spring, curriculumStart(semesters, theYear, 'spring')), hf = holidayWeeks(away, yw.fall, curriculumStart(semesters, theYear, 'fall'))
-    const names = new Map<number, string>()
-    weeks.forEach(w => { const h = w.half || 'fall'; const key = view === 'year' && h === 'fall' ? w.n - yw.spring.length : w.n; const nm = (h === 'spring' ? hs : hf).get(key); if (nm) names.set(w.n, nm) })
-    return { hc: { spring: hs.size, fall: hf.size }, sets: { spring: new Set(hs.keys()), fall: new Set(hf.keys()) }, names, cols: new Set(names.keys()) }
-  }, [away, yw, weeks, view, semesters, theYear])
+    const out: Record<number, Hol> = {}
+    for (const g of GRADES) {
+      const a = away[g] || []
+      const hs = holidayWeeks(a, yw.spring, curriculumStart(semesters, theYear, 'spring')), hf = holidayWeeks(a, yw.fall, curriculumStart(semesters, theYear, 'fall'))
+      const names = new Map<number, string>()
+      hs.forEach((nm, n) => names.set(n, nm))
+      hf.forEach((nm, n) => names.set(n + yw.spring.length, nm))
+      out[g] = { hc: { spring: hs.size, fall: hf.size }, cols: new Set(names.keys()), names, sets: { spring: new Set(hs.keys()), fall: new Set(hf.keys()) } }
+    }
+    return out
+  }, [away, yw, semesters, theYear])
+  // Level tests: the end of each grading period, as a column of the year.
+  const pins = useMemo(() => levelTestDates(semesters, theYear).map(t => {
+    const i = weeks.findIndex(w => t.date >= w.monday && t.date <= addDays(w.monday, 6))
+    return i >= 0 ? { ...t, col: i + 1 } : null
+  }).filter((x): x is { label: string; date: string; col: number } => !!x), [semesters, theYear, weeks])
 
-  const placements = useMemo(() => p.placements
-    .filter(x => x.english_class === cls && x.grade === grade && x.academic_year === theYear && x.is_master)
-    .map(pl => { const book = p.books.find(b => b.id === pl.book_id); const series = book ? p.series.find(s => s.id === book.series_id) : undefined; return { pl, book, series } })
-    .sort((a, b) => STRANDS.indexOf(a.series?.strand || 'other') - STRANDS.indexOf(b.series?.strand || 'other') || (a.series?.name || '').localeCompare(b.series?.name || '')),
-  [p.placements, p.books, p.series, cls, grade, theYear])
-  // ─── Dragging a unit's end ───
+  const seriesOf = (b: CurriculumBook | undefined): CurriculumSeries | undefined => b ? p.series.find(s => s.id === b.series_id) : undefined
+  const bookOf = (pl: CurriculumPlacement) => p.books.find(b => b.id === pl.book_id)
+  const strandOf = (pl: CurriculumPlacement): Strand => seriesOf(bookOf(pl))?.strand || 'other'
+  const labelOf = (pl: CurriculumPlacement) => { const b = bookOf(pl); return b ? bookName(b, seriesOf(b)) : '?' }
+  /** "IR 2": what fits beside another book on one line; the full name is in its tooltip. */
+  const shortOf = (pl: CurriculumPlacement) => { const b = bookOf(pl), se = seriesOf(b); if (!b) return '?'; const lv = (b.level_number || '').trim(); return [se ? initials(se.name) : '', lv.length <= 7 ? lv : ''].filter(Boolean).join(' ') || bookName(b, se) }
+  const mine = theYear ? p.placements.filter(x => x.english_class === cls && x.academic_year === theYear && x.is_master) : []
+
+  const fail = (e: string | null) => { if (e) showToast(e); return !!e }
+  const step = (d: number) => { const i = PLACED_ENGLISH_CLASSES.indexOf(cls as any); setCls(PLACED_ENGLISH_CLASSES[(i + d + PLACED_ENGLISH_CLASSES.length) % PLACED_ENGLISH_CLASSES.length]) }
+
+  // The review menu: opened from a unit's bar, it sets the review weeks after that unit (or after every section of the book).
+  const [rvPop, setRvPop] = useState<{ plId: string; rowId: string; label: string; now: number; x: number; y: number } | null>(null)
+  // A book's menu: opened from its name, it resets the book to its suggested lengths.
+  const [bookPop, setBookPop] = useState<{ plId: string; x: number; y: number } | null>(null)
+  const anyPop = !!(rvPop || bookPop)
+  useEffect(() => {
+    if (!anyPop) return
+    const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement)?.closest?.('[data-pop]')) { setRvPop(null); setBookPop(null) } }
+    window.addEventListener('keydown', close); window.addEventListener('pointerdown', close)
+    return () => { window.removeEventListener('keydown', close); window.removeEventListener('pointerdown', close) }
+  }, [anyPop])
+  useEffect(() => { setRvPop(null); setBookPop(null) }, [cls, theYear])
+
+  // ← → switch class. Never with a modifier (Alt+← is Back), while typing, in a dialog, on a book's handle or with a menu open.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const el = document.activeElement as HTMLElement | null
+      const what = classKey({
+        key: e.key, alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey, shift: e.shiftKey, defaultPrevented: e.defaultPrevented,
+        inField: !!el && (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable),
+        onGrip: !!el?.dataset.grip, dialogOpen: !!document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]'),
+        panelOpen: anyPop, present: false,
+      })
+      if (what !== 'next' && what !== 'prev') return
+      e.preventDefault()
+      step(what === 'next' ? 1 : -1)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+
+  // ─── Dragging ───
   const [drag, setDrag] = useState<Drag | null>(null)
   const [draft, setDraftState] = useState<{ id: string; weeks: number[] } | null>(null)
   const draftRef = useRef<{ id: string; weeks: number[] } | null>(null)
   const setDraft = (d: { id: string; weeks: number[] } | null) => { draftRef.current = d; setDraftState(d) }
-  const [tip, setTip] = useState<{ x: number; y: number } | null>(null)
+  const [tip, setTip] = useState<{ x: number; y: number; pl: string } | null>(null)
   const [saving, setSaving] = useState(false)
-  const canDrag = canManage || currentTeacher?.english_class === cls
-  const sortedRows = (plId: string) => masterRows(p.pacing, plId).sort((a, b) => a.sort_order - b.sort_order)
-
-  const lanes = useMemo(() => placements.map(({ pl, book, series }) => {
-    const base = sortedRows(pl.id)
-    const rows = draft && draft.id === pl.id ? base.map((r, i) => ({ ...r, weeks: draft.weeks[i] ?? r.weeks })) : base
-    const bars = teachingToColumns(barsForView(layoutPacing(rows, p.units), pl.term, view, yw, hol.hc), hol.cols, N)
-    const length = placementLength(pl.term, yw, hol.hc)
-    const total = totalWeeks(rows)
-    const aimW = aimWeek(pl.aim_date, pl.term, yw, hol.sets)
-    return { pl, book, series, color: colorHex(series?.color || 'slate'), tone: bookTone(series?.color), bars, rows, unitN: unitCount(rows.map(r => p.units.find(u => u.id === r.unit_id))), length, total, aimW, aimPos: pl.aim_date ? todayPosition(weeks, pl.aim_date) : null }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [placements, p.pacing, p.units, view, yw, hol, N, weeks, draft])
-  const done = useMemo(() => new Set(p.done.map(d => `${d.placement_id}|${d.unit_id}`)), [p.done])
-  const todayPos = todayPosition(weeks, today)
-  const [openBar, setOpenBar] = useState<{ placement: string; unit: string } | null>(null)
-  useEffect(() => { setOpenBar(null) }, [cls, grade, theYear, view])
-  const fail = (e: string | null) => { if (e) showToast(e); return !!e }
-
-  const save = async (pl: CurriculumPlacement, next: number[]) => {
-    const patches = changedWeeks(sortedRows(pl.id), next)
-    if (!patches.length) { setDraft(null); return }
-    setSaving(true)
-    const err = await patchMasterRows(patches, `${labelOf(pl)} · ${pl.english_class} G${pl.grade} a unit's length changed on the class plan`)
-    if (!fail(err)) await p.reload()
-    setDraft(null)
+  // The year's lane width, to choose bar labels that fit (a label that does not fit takes its shorter form).
+  const tableRef = useRef<HTMLElement | null>(null)
+  const [trackW, setTrackW] = useState(900)
+  useEffect(() => {
+    const el = tableRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => { const t = el.querySelector('[data-track]') as HTMLElement | null; if (t) setTrackW(t.getBoundingClientRect().width) }
+    const ro = new ResizeObserver(measure); ro.observe(el); measure()
+    return () => ro.disconnect()
+  })
+  const fontPx = 11 * (typeof document !== 'undefined' ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ts')) || 1) : 1)
+  const setReview = async (patches: { id: string; review_weeks: number }[], what: string) => {
+    setRvPop(null); setSaving(true)
+    if (!fail(await setReviewWeeks(patches, what))) await p.reload()
     setSaving(false)
   }
-  /** Starts a drag on unit `k`'s right end. `col0` is that end in columns of the view. */
-  const startDrag = (e: React.PointerEvent, pl: CurriculumPlacement, k: number, col0: number, name: string) => {
-    if (!canDrag || saving) return
-    e.preventDefault(); e.stopPropagation()
-    const track = (e.currentTarget as HTMLElement).closest('[data-lanes]') as HTMLElement | null
-    if (!track) return
-    const colW = (track.getBoundingClientRect().width - LABEL_W) / Math.max(1, N)
-    setDrag({ plId: pl.id, k, w0: sortedRows(pl.id).map(r => Math.max(0.5, Number(r.weeks) || 0)), x0: e.clientX, col0, colW, name })
-    setTip({ x: e.clientX, y: e.clientY })
+  const rowsOf = (plId: string) => masterRows(p.pacing, plId).sort((a, b) => a.sort_order - b.sort_order)
+  const weeksOf = (plId: string) => draft && draft.id === plId ? draft.weeks : rowsOf(plId).map(r => Math.max(0.5, Number(r.weeks) || 0))
+  const suggestedWeeks = (plId: string) => rowsOf(plId).map(r => p.units.find(u => u.id === r.unit_id)?.default_weeks || 2)
+  const suggestedOf = (plId: string) => sumOf(suggestedWeeks(plId))
+
+  // ─── Follow-on: books on one subject line run one after another ───
+  /** A book's whole length with its review weeks; while it is dragged, its draft lengths, so the books after it move live. */
+  const spanOf = (plId: string) => draft && draft.id === plId ? sumOf(draft.weeks) + sumOf(rowsOf(plId).map(reviewOf)) : totalWeeks(rowsOf(plId))
+  const lineOf = (grade: number, strand: Strand) => mine.filter(x => x.grade === grade && strandOf(x) === strand)
+  /** Where each book on a line starts, in year teaching weeks. */
+  const startsOn = (grade: number, strand: Strand) => followOnStarts(lineOf(grade, strand).map(pl => ({ id: pl.id, term: pl.term, created_at: pl.created_at, span: spanOf(pl.id) })), yw, hol[grade].hc)
+  const startOf = (pl: CurriculumPlacement) => startsOn(pl.grade, strandOf(pl)).get(pl.id) ?? 0
+  /** Where a book's term starts, in year teaching weeks: for its term's end and its aim date, not for where it is drawn. */
+  const termBase = (pl: CurriculumPlacement) => viewShift(pl.term, 'year', yw, hol[pl.grade].hc)
+
+  const save = async (pl: CurriculumPlacement, next: number[], what: string) => {
+    const patches = changedWeeks(rowsOf(pl.id), next)
+    if (!patches.length) { if (draftRef.current?.id === pl.id) setDraft(null); return }
+    setSaving(true)
+    const err = await patchMasterRows(patches, `${labelOf(pl)} · ${pl.english_class} G${pl.grade} ${what}`)
+    if (!fail(err)) await p.reload()
+    if (draftRef.current?.id === pl.id) setDraft(null)
+    setSaving(false)
   }
+  /** Starts a drag on a book's end or a unit line, measured against the book's own lane. */
+  const startDrag = (e: React.PointerEvent, d: Omit<Drag, 'x0' | 'left' | 'width' | 'c0' | 'wc'>) => {
+    if (!canEdit || saving) return
+    e.preventDefault()
+    const track = (e.currentTarget as HTMLElement).closest('[data-track]') as HTMLElement | null
+    if (!track) return
+    const r = track.getBoundingClientRect()
+    setDrag({ ...d, x0: e.clientX, left: r.left, width: r.width, c0, wc: WC })
+    if (d.kind !== 'move') setTip({ x: e.clientX, y: e.clientY, pl: d.plId })
+  }
+  // A unit bar is dragged to slide it and clicked to open its review menu; the click that ends a slide opens nothing.
+  const slid = useRef(false)
+
   useEffect(() => {
     if (!drag) return
     const pl = p.placements.find(x => x.id === drag.plId)
+    const h = hol[drag.grade]
     const move = (e: PointerEvent) => {
-      // Measured from where the end was, in teaching weeks: holiday columns count for nothing.
-      const delta = teachingAtColumnOpen(drag.col0 + (e.clientX - drag.x0) / drag.colW, hol.cols, N) - teachingAtColumnOpen(drag.col0, hol.cols, N)
-      setDraft({ id: drag.plId, weeks: moveBoundary(drag.w0, drag.k, delta) })
-      setTip({ x: e.clientX, y: e.clientY })
+      if (!h) return
+      // Pointer x back to year columns through the zoom's window.
+      const colW = drag.width / Math.max(1, drag.wc)
+      let next: number[]
+      if (drag.kind === 'move') {
+        if (Math.abs(e.clientX - drag.x0) < 4 && !draftRef.current) return
+        const dt = teachingAtColumnOpen(drag.col0 + (e.clientX - drag.x0) / colW, h.cols, N) - teachingAtColumnOpen(drag.col0, h.cols, N)
+        next = moveUnits(drag.w0, drag.k, drag.to ?? drag.k, dt)
+      } else if (drag.kind === 'end') {
+        // Relative to where the drag started, so grabbing the handle of a book that runs past the year changes nothing until it moves.
+        // Review weeks keep their length; the units share the rest.
+        const t = teachingAtColumnOpen(drag.col0 + (e.clientX - drag.x0) / colW, h.cols, N)
+        next = spreadEvenly(Math.max(0.5 * drag.w0.length, t - drag.shift - sumOf(drag.rv0)), drag.w0.length)
+      } else next = moveBoundary(drag.w0, drag.k, teachingAtColumnOpen(drag.c0 + (e.clientX - drag.left) / colW, h.cols, N) - (drag.shift + sumOf(drag.w0.slice(0, drag.k + 1)) + sumOf(drag.rv0.slice(0, drag.k))))
+      setDraft({ id: drag.plId, weeks: next })
+      setTip({ x: e.clientX, y: e.clientY, pl: drag.plId })
     }
     const up = () => {
       setDrag(null); setTip(null)
       const d = draftRef.current
-      if (pl && d && d.id === pl.id) void save(pl, d.weeks)
+      if (drag.kind === 'move' && d && d.id === drag.plId) { slid.current = true; setTimeout(() => { slid.current = false }, 0) }
+      if (pl && d && d.id === pl.id) void save(pl, d.weeks, drag.kind === 'end' ? 'stretched on the class plan' : drag.kind === 'move' ? 'a unit moved on the class plan' : 'a unit lengthened on the class plan')
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -164,169 +298,407 @@ export default function ClassPlanView() {
     return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); document.body.style.userSelect = '' }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag])
-  /** The arrow keys on a unit's end: half a week longer or shorter. */
-  const nudge = (pl: CurriculumPlacement, k: number, by: number) => {
-    if (!canDrag || saving) return
-    const w = sortedRows(pl.id).map(r => Math.max(0.5, Number(r.weeks) || 0))
-    void save(pl, moveBoundary(w, k, by))
-  }
 
   if (p.loading) return <Loading rows={5} />
-  if (p.missing) return <p className="text-[length:calc(12.5px*var(--ts))] text-ink-3">{ko ? '아직 준비되지 않았습니다.' : 'Class plans are not set up yet.'}</p>
+  if (p.missing) return <p className="text-[length:calc(12.5px*var(--ts))] text-warn">{p.missing === 'catalogue' ? needsUpdate({ en: 'curriculum catalog', ko: '교재 목록' }, ko) : needsUpdate({ en: 'curriculum placements', ko: '교재 배치' }, ko)}</p>
 
-  const viewLabel = (v: View) => v === 'year' ? (ko ? '한 해' : 'Whole year') : (ko ? TERM_LABEL[v].ko : TERM_LABEL[v].en)
-  const labelOf = (pl: CurriculumPlacement) => { const b = p.books.find(x => x.id === pl.book_id); return b ? bookName(b, p.series.find(s => s.id === b.series_id)) : '?' }
-  const left = (at: number) => `calc(${LABEL_W}px + (100% - ${LABEL_W}px) * ${at / Math.max(1, N)})`
-  const opened = openBar ? lanes.find(l => l.pl.id === openBar.placement) : undefined
-  const openedUnit = opened ? p.units.find(u => u.id === openBar!.unit) : undefined
+  const TERM_TAG: Record<Term, string> = { spring: ko ? '봄' : 'Spring', fall: ko ? '가을' : 'Fall', year: ko ? '한 해' : 'Year' }
+  const ZOOM_LABEL: Record<Zoom, string> = { year: ko ? '한 해' : 'Year', spring: ko ? '봄' : 'Spring', fall: ko ? '가을' : 'Fall' }
+  /** A year column as a position in the zoom's window. */
+  const pos = (col: number) => `${((col - c0) / WC) * 100}%`
+  const colWidth = `${100 / WC}%`
+  /** Whether a year column (an edge) is inside the zoom's window. */
+  const inWin = (col: number) => col >= c0 - 1e-9 && col <= c1 + 1e-9
+  /** Right and left edges, in columns, of a span of teaching weeks: holiday columns skipped, fractions kept, past the last week counted on. */
+  const edgeR = (t: number, h: Hol) => t <= 0 ? 0 : columnOfTeaching(t, h.cols, N) - (Math.ceil(t - 1e-9) - t)
+  const edgeL = (t: number, h: Hol) => { const k = Math.floor(t + 1e-9) + 1; return columnOfTeaching(k, h.cols, N) - 1 + (t - (k - 1)) }
+  const lastTeaching = (h: Hol) => teachingAtColumn(N, h.cols, N)
+  const whenEnds = (t: number, h: Hol) => {
+    const c = Math.ceil(edgeR(t, h) - 1e-9)
+    if (c >= 1 && c <= N) return fmtDay(weeks[c - 1].friday) + ((c <= springCols ? assumed.spring : assumed.fall) ? '*' : '')
+    return ko ? `한 해 끝 + ${num(t - lastTeaching(h))}주` : `${num(t - lastTeaching(h))} wk after the year`
+  }
+  const todayPos = todayPosition(weeks, today)
+  /** A book's bars: one per unit (phonics by pattern), or one per module for an anthology. */
+  const segsOf = (pl: CurriculumPlacement): Seg[] => {
+    const se = seriesOf(bookOf(pl)), phonics = se?.strand === 'phonics'
+    const rows = rowsOf(pl.id)
+    const units = rows.map(r => p.units.find(u => u.id === r.unit_id))
+    if (se?.kind === 'anthology') return moduleGroups(units.map(u => ({ title: u?.title || '', summary: u?.summary || '' }))).map((g, i) => ({ key: g.key, labels: g.label === g.key ? [g.key] : [g.label, g.key], kind: 'mod' as const, alt: i % 2 === 1, title: `${g.label} · ${g.to - g.from + 1} ${g.to === g.from ? 'story' : 'stories'}`, from: g.from, to: g.to }))
+    // Every other section (Closed Syllables, Silent e…) in the deeper fill, so a section reads as one block.
+    let alt = false, prev = ''
+    return units.map((u, i) => {
+      const key = u ? sectionKey(u.title) : 'other'
+      if (i > 0 && key !== 'other' && key !== prev) alt = !alt
+      prev = key
+      const labels = u ? unitLabels(u.title, phonics).map(t => sp(t)) : [`#${i + 1}`]
+      const kind = /^Unit \d+$/.test(labels[0]) ? 'unit' as const : /^School Link \d+$/.test(labels[0]) ? 'sl' as const : 'free' as const
+      return { key: rows[i].id, labels, kind, alt: kind === 'sl' || (key !== 'other' && alt), title: u ? sp(u.title) : '', from: i, to: i }
+    })
+  }
+  /** The unit (or module) a book is on at a level test, for its tag. */
+  const tagAt = (segs: Seg[], w: number[], shift: number, h: Hol, col: number): string | null => {
+    if (!w.length) return null
+    const at = unitAt(w, teachingAtColumn(col, h.cols, N) - shift)
+    if (at === null) return null
+    if (at === 'done') return '✓'
+    const sg = segs.find(s => at >= s.from && at <= s.to)
+    return sg ? (/^M\d+$/.test(sg.key) ? sg.key : sg.labels[sg.labels.length - 1]) : null
+  }
+  /** A book's aim date: its column for the flag, and how far after it the book ends (0 when it ends in time, or when the date is outside the book's term). */
+  const aimOf = (pl: CurriculumPlacement, shift: number, total: number) => {
+    if (!pl.aim_date) return null
+    const w = aimWeek(pl.aim_date, pl.term, yw, hol[pl.grade].sets)
+    const after = w === null ? 0 : shift + total - (termBase(pl) + w)
+    return { col: todayPosition(weeks, pl.aim_date), after: after > 0.01 ? after : 0 }
+  }
+
+  /** A phonics book with many short units (Science of Reading: 91) gets a tall row, its patterns written up the bars so each one can be read. */
+  const tall = (r: Row) => r.strand === 'phonics' && lineOf(r.grade, r.strand).some(pl => rowsOf(pl.id).length > 16)
+  /** A line's books in the order they run. */
+  const plsOf = (r: Row) => { const st = startsOn(r.grade, r.strand); return lineOf(r.grade, r.strand).sort((a, b) => (st.get(a.id) ?? 0) - (st.get(b.id) ?? 0) || a.created_at.localeCompare(b.created_at)) }
+  const hasAim = (r: Row) => lineOf(r.grade, r.strand).some(pl => !!pl.aim_date)
+
+  // ─── Rows: each grade's subjects that have a book this year ───
+  const rows: Row[] = []
+  for (const g of GRADES) for (const s of STRANDS) if (mine.some(x => x.grade === g && strandOf(x) === s)) rows.push({ key: `${g}|${s}`, grade: g, strand: s })
+
+  /** The year's backdrop in a lane: assumed halves shaded, holiday weeks hatched, the half line, level tests and today. Inside the window's clip. */
+  const backdrop = (g: number) => {
+    const h = hol[g]
+    return <>
+      {assumed.spring && <div className="absolute top-0 bottom-0 bg-paper-2/70" style={{ left: pos(0), width: `${(springCols / WC) * 100}%` }} />}
+      {assumed.fall && <div className="absolute top-0 bottom-0 bg-paper-2/70" style={{ left: pos(springCols), width: `${((N - springCols) / WC) * 100}%` }} />}
+      {Array.from(h.cols).map(c => <div key={'h' + c} title={h.names.get(c)} className="absolute top-0 bottom-0" style={{ left: pos(c - 1), width: colWidth, backgroundImage: 'repeating-linear-gradient(135deg, rgb(var(--paper-3)) 0 5px, transparent 5px 9px)' }} />)}
+      <div className="absolute top-0 bottom-0 border-l-2 border-ink/25" style={{ left: pos(springCols) }} />
+      {pins.map(pn => <div key={pn.label} className="absolute top-0 bottom-0 border-l border-dashed border-ink/45 pointer-events-none" style={{ left: pos(pn.col) }} />)}
+      {todayPos !== null && <div title={ko ? '오늘' : 'Today'} className="absolute top-0 bottom-0 border-l-2 border-accent pointer-events-none z-[4]" style={{ left: pos(todayPos - 1) }} />}
+    </>
+  }
+
+  const lane = (r: Row) => {
+    const h = hol[r.grade]
+    const tl = tall(r), barH = tl ? TALL_ROW - 20 : 20
+    const starts = startsOn(r.grade, r.strand)
+    const items = plsOf(r).map(pl => {
+      const b = bookOf(pl), tone = bookTone(seriesOf(b)?.color)
+      const w = weeksOf(pl.id), segs = segsOf(pl), rowsP = rowsOf(pl.id), rv = rowsP.map(reviewOf)
+      // Where each unit starts, counting the review weeks before it.
+      const at: number[] = []; w.reduce((a, x, i) => { at.push(a); return a + x + (rv[i] || 0) }, 0)
+      const spans = w.map((x, i) => x + (rv[i] || 0))
+      const shift = starts.get(pl.id) ?? 0
+      const total = sumOf(spans), length = placementLength(pl.term, yw, h.hc)
+      const termEndT = termBase(pl) + length
+      const pastYear = Math.max(0, shift + total - lastTeaching(h))
+      const startCol = edgeL(shift, h), endCol = Math.min(N, edgeR(shift + total, h)), termEnd = Math.min(N, edgeR(termEndT, h))
+      const overFrom = Math.max(termEnd, startCol)
+      const over = length > 0 && shift + total > termEndT + 0.01 && endCol > overFrom
+      const sug2 = suggestedOf(pl.id) + sumOf(rv), sugEnd = Math.min(N, edgeR(shift + sug2, h))
+      const anthology = seriesOf(b)?.kind === 'anthology'
+      const aim = aimOf(pl, shift, total)
+      return { pl, b, tone, w, segs, rowsP, rv, at, spans, shift, total, pastYear, startCol, endCol, overFrom, over, sug2, sugEnd, anthology, aim }
+    })
+    // Labels: the longest form that fits each bar; numbered bars of one kind all take the same form.
+    const room = (L: number, R: number) => tl ? barH - 14 : (R - L) / WC * trackW - 10
+    const barCls = `absolute top-[15px] rounded-[4px] text-[length:calc(11px*var(--ts))] font-semibold overflow-hidden whitespace-nowrap text-left ${tl ? 'py-1.5 leading-none [writing-mode:vertical-rl] rotate-180 flex items-center' : 'px-1 leading-[20px]'}`
+    return (
+      <div data-track className="relative h-full" style={{ marginRight: TRACK_PAD }}>
+        {/* The zoom's window: everything drawn in columns is clipped to it. */}
+        <div className="absolute inset-0 overflow-hidden">
+          {backdrop(r.grade)}
+          {items.map(it => {
+            const { pl, tone, w, segs, rowsP, rv, at, shift, total, anthology } = it
+            const span = (sg: Seg) => { const a = shift + at[sg.from], z = shift + at[sg.to] + w[sg.to]; return { a, z, L: edgeL(a, h), R: Math.min(N, edgeR(z, h)) } }
+            const level: Record<string, number> = {}
+            for (const kind of ['unit', 'sl'] as const) {
+              const ks = segs.filter(sg => sg.kind === kind).map(sg => ({ sg, ...span(sg) })).filter(x => x.L < c1 && x.R > c0)
+              if (ks.length) level[kind] = levelForAll(ks.map(x => x.sg.labels), ks.map(x => room(x.L, x.R)), t => textWidth(t, fontPx))
+            }
+            const labelOfSeg = (sg: Seg, L: number, R: number) => { const ls = sg.labels; if (sg.kind === 'unit' || sg.kind === 'sl') return ls[Math.min(ls.length - 1, level[sg.kind] ?? 0)]; const t = pickLabel(ls, room(L, R), x => textWidth(x, fontPx)); return textWidth(t, fontPx) <= room(L, R) + 4 ? t : '' }
+            // Task 7 replaces this with the unit panel; review blocks keep this menu.
+            const reviewMenu = (e: React.MouseEvent, k: number, name: string) => { if (!canEdit) return; const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(); setBookPop(null); setRvPop({ plId: pl.id, rowId: rowsP[k].id, label: name, now: rv[k] || 0, x: rc.left + rc.width / 2, y: rc.bottom + 6 }) }
+            return (
+              <Fragment key={pl.id}>
+                {Math.abs(total - it.sug2) > 0.01 && <div title={ko ? `제안 길이 ${num(it.sug2)}주` : `Suggested length: ${num(it.sug2)} wk`} className="absolute top-[12px] rounded border-[1.5px] border-dashed pointer-events-none" style={{ left: pos(it.startCol), width: `${(Math.max(0.5, it.sugEnd - it.startCol) / WC) * 100}%`, height: barH + 6, borderColor: tone.edge }} />}
+                {segs.map(sg => {
+                  const { a, z, L, R } = span(sg)
+                  if (L >= c1 || R <= c0) return null
+                  const Tag = canEdit ? 'button' : 'div'
+                  // Any unit but the first slides: it keeps its length, the unit before it fills the gap, the units after stay put.
+                  const slides = canEdit && !anthology && sg.from > 0
+                  return (
+                    <Tag key={sg.key + sg.from} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${canEdit ? (ko ? ' · 눌러서 복습 주 추가' + (slides ? ', 끌어서 옮기기' : '') : ' · click to add a review week after it' + (slides ? ', drag to move it' : '')) : ''}`}
+                      onClick={canEdit ? (e: React.MouseEvent) => { if (!slid.current) reviewMenu(e, sg.to, sg.labels[0]) } : undefined}
+                      onPointerDown={slides ? (e: React.PointerEvent) => { if (e.button === 0) startDrag(e, { plId: pl.id, kind: 'move', k: sg.from, to: sg.to, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: L }) } : undefined}
+                      className={`${barCls} ${slides ? 'cursor-grab active:cursor-grabbing touch-none' : canEdit ? 'cursor-pointer' : ''} ${canEdit ? 'hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent' : ''}`}
+                      style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, height: barH, background: sg.alt ? tone.alt : tone.fill, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}` }}>
+                      {labelOfSeg(sg, L, R)}
+                    </Tag>
+                  )
+                })}
+                {rv.map((x, k) => {
+                  if (!x) return null
+                  const a = shift + at[k] + w[k], L = edgeL(a, h), R = Math.min(N, edgeR(a + x, h))
+                  if (L >= c1 || R <= c0) return null
+                  const u = p.units.find(uu => uu.id === rowsP[k].unit_id), name = u ? unitLabels(u.title, seriesOf(it.b)?.strand === 'phonics')[0] : ''
+                  const lab = pickLabel([ko ? '복습' : 'Review', 'R'], room(L, R), t => textWidth(t, fontPx))
+                  return (
+                    <button key={'rv' + k} disabled={!canEdit} onClick={e => reviewMenu(e, k, name)} title={`${ko ? '복습' : 'Review'}: ${name} · ${num(x)} wk${canEdit ? (ko ? ' · 눌러서 바꾸거나 지우기 (Delete 키)' : ' · click to change or remove it (or press Delete)') : ''}`}
+                      onKeyDown={e => { if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit && !saving) { e.preventDefault(); void setReview([{ id: rowsP[k].id, review_weeks: 0 }], `${labelOf(pl)} · ${pl.english_class} G${pl.grade}`) } }}
+                      className={`${barCls} ${canEdit ? 'cursor-pointer' : 'cursor-default'}`}
+                      style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, height: barH, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}`, backgroundImage: `repeating-linear-gradient(135deg, ${tone.alt} 0 5px, ${tone.fill} 5px 10px)` }}>
+                      {textWidth(lab, fontPx) <= room(L, R) + 4 ? lab : ''}
+                    </button>
+                  )
+                })}
+                {it.over && <div className="absolute top-[15px] pointer-events-none z-[2]" style={{ left: pos(it.overFrom), width: `${((it.endCol - it.overFrom) / WC) * 100}%`, height: barH, backgroundImage: 'repeating-linear-gradient(135deg, rgb(var(--bad) / 0.6) 0 4px, transparent 4px 8px)' }} />}
+                {it.aim && it.aim.col !== null && <div title={`${ko ? '목표' : 'Aim'}: ${fmtDay(pl.aim_date!)}${it.aim.after ? (ko ? ` · ${num(it.aim.after)}주 뒤에 끝남` : ` · ends ${num(it.aim.after)} wk after it`) : ''}`} className="absolute top-1 bottom-1 w-0 border-l-2 border-dashed border-ink-2 z-[2]" style={{ left: pos(it.aim.col - 1) }} />}
+              </Fragment>
+            )
+          })}
+        </div>
+        {/* Outside the clip: level-test tags, the past-the-year marker and the handles, each only when its column is in the window. */}
+        {items.map(it => {
+          const { pl, tone, w, segs, rowsP, rv, at, spans, shift, total, pastYear, endCol, anthology } = it
+          const atYearEnd = c1 === N
+          return (
+            <Fragment key={pl.id}>
+              {pins.filter(pn => inWin(pn.col)).map(pn => { const tag = tagAt(segs, spans, shift, h, pn.col); return tag ? <span key={pn.label} title={`${pn.label}: ${tag === '✓' ? (ko ? '끝남' : 'finished') : tag}`} className="absolute top-0 -translate-x-1/2 z-[3] rounded-sm bg-ink text-paper px-1 text-[length:calc(11px*var(--ts))] font-semibold leading-[14px] whitespace-nowrap pointer-events-none max-w-[110px] truncate" style={{ left: pos(pn.col) }}>{tag}</span> : null })}
+              {pastYear > 0 && atYearEnd && <span className="absolute top-[15px] z-[4] rounded-full bg-bad text-white px-2 text-[length:calc(11px*var(--ts))] font-bold leading-[20px] whitespace-nowrap" style={{ left: `calc(100% + 14px)` }} title={ko ? '한 해를 넘어갑니다' : 'Runs past the end of the year'}>+{num(pastYear)} {ko ? '주' : 'wk'}</span>}
+              {canEdit && !anthology && rowsP.length > 1 && w.slice(0, -1).map((x, k) => {
+                const col = edgeR(shift + at[k] + x, h)
+                if (col <= 0 || col >= N || col <= c0 || col >= c1) return null
+                return <span key={'d' + k} role="separator" aria-label={`${ko ? '단원 끝' : 'End of unit'} ${k + 1}`} title={ko ? '끌어서 이 단원 길이 조절 (뒤 단원은 함께 이동)' : 'Drag to make this unit longer or shorter; the units after it move along'}
+                  onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'div', k, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: 0 })}
+                  className="absolute top-[13px] w-[10px] -ml-[5px] cursor-col-resize z-[3] group touch-none" style={{ left: pos(col), height: barH + 4 }}>
+                  <span className="absolute left-[4px] top-1 bottom-1 w-[2px] rounded bg-ink opacity-0 group-hover:opacity-70" />
+                </span>
+              })}
+              {canEdit && rowsP.length > 0 && (pastYear > 0 ? atYearEnd : inWin(endCol)) && (
+                <button data-grip="1" aria-label={ko ? '책 길이 조절' : `Stretch or squeeze ${labelOf(pl)}`} title={ko ? '끌어서 길이 조절 (←/→ 키도 됨)' : 'Drag to stretch or squeeze (or use ← →)'}
+                  onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'end', k: 0, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: edgeR(shift + total, h) })}
+                  onKeyDown={e => { if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !saving) { e.preventDefault(); save(pl, spreadEvenly(sumOf(w) + (e.key === 'ArrowRight' ? 1 : -1), rowsP.length), 'stretched on the class plan') } }}
+                  className="absolute top-[10px] w-[14px] -ml-[7px] cursor-ew-resize z-[5] flex items-center justify-center touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" style={{ left: pastYear > 0 ? `calc(100% + 6px)` : pos(endCol), height: barH + 10 }}>
+                  <span className="w-[6px] rounded-sm" style={{ height: barH, background: tone.text, boxShadow: '0 0 0 2px rgb(var(--white))' }} />
+                </button>
+              )}
+            </Fragment>
+          )
+        })}
+      </div>
+    )
+  }
+
+  /** A folded grade's summary: a thin strip per book across the year, a line per subject. */
+  const strips = (g: number, gRows: Row[]) => {
+    const h = hol[g]
+    return gRows.flatMap((r, i) => {
+      const starts = startsOn(r.grade, r.strand)
+      return plsOf(r).map(pl => {
+        const shift = starts.get(pl.id) ?? 0, total = spanOf(pl.id)
+        if (total <= 0) return null
+        const L = edgeL(shift, h), R = Math.min(N, edgeR(shift + total, h))
+        if (L >= c1 || R <= c0) return null
+        const tone = bookTone(seriesOf(bookOf(pl))?.color)
+        return <div key={pl.id} title={labelOf(pl)} className="absolute rounded-sm" style={{ top: 7 + i * (STRIP + 2), height: STRIP, left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, background: tone.alt, boxShadow: `inset 0 0 0 1px ${tone.edge}` }} />
+      })
+    })
+  }
+
+  const openBookPop = (e: React.MouseEvent, pl: CurriculumPlacement) => {
+    const rc = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setRvPop(null)
+    setBookPop(bookPop?.plId === pl.id ? null : { plId: pl.id, x: rc.left, y: rc.bottom + 6 })
+  }
+  /** A line's books in the books column: each name (editors click it for its menu), and any aim date with how far after it the book ends. */
+  const names = (r: Row) => {
+    const pls = plsOf(r), starts = startsOn(r.grade, r.strand)
+    const aims = pls.map(pl => { const a = aimOf(pl, starts.get(pl.id) ?? 0, spanOf(pl.id)); return a ? { pl, after: a.after } : null }).filter((x): x is { pl: CurriculumPlacement; after: number } => !!x)
+    return (
+      <div className="flex flex-col justify-center gap-0.5 min-w-0 w-full">
+        <div className="flex items-center gap-1.5 min-w-0 w-full">
+          {pls.map(pl => {
+            const tone = bookTone(seriesOf(bookOf(pl))?.color), on = bookPop?.plId === pl.id
+            const inner = <>
+              <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: tone.alt, boxShadow: `inset 0 0 0 1px ${tone.text}` }} />
+              <span className="min-w-0 flex-1 truncate text-[length:calc(12.5px*var(--ts))] font-medium text-ink">{pls.length > 1 ? shortOf(pl) : labelOf(pl)}</span>
+              {(pls.length > 1 || pl.term !== 'year') && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
+            </>
+            return canEdit
+              ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${TERM_LABEL[pl.term].en}: ${ko ? '눌러서 제안 길이로 되돌리기' : 'click to reset it to the suggested lengths'}`}
+                  className={`min-w-0 flex-1 flex items-center gap-1.5 h-7 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
+              : <div key={pl.id} title={labelOf(pl)} className="min-w-0 flex-1 flex items-center gap-1.5 h-7 px-1.5">{inner}</div>
+          })}
+        </div>
+        {aims.length > 0 && (
+          <span className="truncate pl-1.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight" title={aims.map(a => `${labelOf(a.pl)}: ${fmtDay(a.pl.aim_date!)}`).join(' · ')}>
+            {aims.map(a => `${pls.length > 1 ? shortOf(a.pl) + ' ' : ''}${ko ? '목표' : 'aim'} ${fmtDay(a.pl.aim_date!)}${a.after ? (ko ? ` · ${num(a.after)}주 뒤` : ` · ${num(a.after)} wk after it`) : ''}`).join(' · ')}
+          </span>
+        )}
+      </div>
+    )
+  }
+
+  /** The year header: spring and fall, then months (Year) or week dates (Spring, Fall), and the level tests. */
+  const header = (
+    <div className="absolute inset-0 overflow-hidden" style={{ marginRight: TRACK_PAD }}>
+      {c0 === 0 && <span className="absolute top-1 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink whitespace-nowrap" style={{ left: 2 }}>{ko ? '봄 학기' : 'Spring'}{assumed.spring && <span className="font-normal text-ink-3"> · {ko ? '날짜 가정*' : 'dates assumed*'}</span>}</span>}
+      {springCols >= c0 && springCols < c1 && <span className="absolute top-1 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink whitespace-nowrap" style={{ left: `calc(${pos(springCols)} + 4px)` }}>{ko ? '가을 학기' : 'Fall'}{assumed.fall && <span className="font-normal text-ink-3"> · {ko ? '날짜 가정*' : 'dates assumed*'}</span>}</span>}
+      {zoom === 'year'
+        ? weeks.map((w, i) => (i === 0 || w.monday.slice(5, 7) !== weeks[i - 1].monday.slice(5, 7)) && <span key={w.n + '-' + i} className="absolute top-[20px] text-[length:calc(11px*var(--ts))] text-ink-3 whitespace-nowrap" style={{ left: `calc(${pos(i)} + 2px)` }}>{fmtMonth(w.monday)}</span>)
+        : weeks.slice(c0, c1).map((w, j) => {
+          const i = c0 + j, newMonth = j === 0 || w.monday.slice(5, 7) !== weeks[i - 1].monday.slice(5, 7)
+          return <span key={w.n} title={fmtDay(w.monday)} className="absolute top-[20px] border-l border-rule/60 px-0.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight truncate" style={{ left: pos(i), width: colWidth }}>{newMonth ? fmtDay(w.monday) : w.monday.slice(8, 10).replace(/^0/, '')}</span>
+        })}
+      {pins.filter(pn => inWin(pn.col)).map(pn => <span key={pn.label} className="absolute bottom-1 -translate-x-1/2 text-[length:calc(11px*var(--ts))] font-semibold text-ink whitespace-nowrap" style={{ left: pos(pn.col) }} title={`${pn.label} · ${fmtDay(pn.date)}`}>{pn.label}</span>)}
+    </div>
+  )
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-end gap-3 flex-wrap">
-        <label className="text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '반' : 'Class'}<br />
-          <select value={cls} onChange={e => setCls(e.target.value)} className={sel}>{PLACED_ENGLISH_CLASSES.map(c => <option key={c} value={c}>{c}</option>)}</select>
-        </label>
-        <label className="text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '학년' : 'Grade'}<br />
-          <select value={grade} onChange={e => setGrade(Number(e.target.value))} className={sel}>{GRADES.map(g => <option key={g} value={g}>{ko ? `${g}학년` : `Grade ${g}`}</option>)}</select>
-        </label>
-        <label className="text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '학년도' : 'Year'}<br />
-          <select value={theYear} onChange={e => setYear(e.target.value)} className={sel}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>
-        </label>
-        <div className="flex gap-1 pb-px">
-          {views.map(v => <button key={v} onClick={() => setViewPick(v)} className={`h-8 px-3 rounded text-[length:calc(12.5px*var(--ts))] ${view === v ? 'bg-ink text-paper' : 'border border-rule-2 text-ink-2 hover:text-ink'}`}>{viewLabel(v)}</button>)}
+    <div className="flex flex-col gap-3">
+      {/* Class stepper, the other classes, zoom and year */}
+      <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
+        <button onClick={() => step(-1)} className={btn} aria-label={ko ? '이전 반' : 'Previous class'}><ChevronLeft size={14} /></button>
+        <h2 className="font-display text-[length:calc(26px*var(--ts))] leading-none text-ink inline-flex items-center gap-2 m-0 min-w-[150px]">
+          <span className="w-2.5 h-2.5 rounded-full" style={{ background: classDot(cls as any) }} />{cls}
+        </h2>
+        <button onClick={() => step(1)} className={btn} aria-label={ko ? '다음 반' : 'Next class'}><ChevronRight size={14} /></button>
+        {saving && <Loader2 size={13} className="animate-spin text-ink-3" />}
+        <div className="flex gap-1 flex-wrap">
+          {PLACED_ENGLISH_CLASSES.map(c => (
+            <button key={c} onClick={() => setCls(c)} aria-pressed={cls === c} className={`h-7 px-2 rounded-full inline-flex items-center gap-1.5 text-[length:calc(12px*var(--ts))] ${cls === c ? 'bg-ink text-paper' : 'border border-rule-2 text-ink-2 hover:text-ink'}`}>
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: classDot(c as any) }} />{c}
+            </button>
+          ))}
         </div>
+        {!canEdit && <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{ko ? '보기 전용' : 'Read only'}</span>}
+        <span className="flex-1" />
+        {/* Task 7: the "Show other classes on my books" switch goes here. */}
+        <div role="group" aria-label={ko ? '보기' : 'Zoom'} className="inline-flex rounded border border-rule-2 overflow-hidden">
+          {ZOOMS.map(z => <button key={z} onClick={() => setZoom(z)} aria-pressed={zoom === z} className={`h-8 px-3 text-[length:calc(12.5px*var(--ts))] ${z !== 'year' ? 'border-l border-rule-2' : ''} ${zoom === z ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink'}`}>{ZOOM_LABEL[z]}</button>)}
+        </div>
+        <select aria-label={ko ? '학년도' : 'Year'} value={theYear} onChange={e => onYear(e.target.value)} className={sel}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>
       </div>
 
-      {N === 0 ? (
-        <p className="text-[length:calc(12.5px*var(--ts))] text-ink-3">{ko ? '이 학년도의 학기 날짜가 아직 없습니다.' : 'This year has no term dates yet.'}</p>
-      ) : lanes.length === 0 ? (
-        <p className="text-[length:calc(13px*var(--ts))] text-ink-2">{ko ? `${cls} ${grade}학년의 ${theYear} 계획이 아직 없습니다.` : `No books in ${cls} Grade ${grade}'s plan for ${theYear} yet.`}</p>
-      ) : (
-        <div className="border border-rule rounded bg-surface overflow-x-auto">
-          <div data-lanes className="relative" style={{ minWidth: LABEL_W + N * COL_MIN }}>
-            {/* Week columns: holidays hatched */}
-            {weeks.map((w, i) => hol.cols.has(w.n) && (
-              <div key={'h' + w.n} title={hol.names.get(w.n)} className="absolute top-0 bottom-0" style={{ left: left(i), width: `calc((100% - ${LABEL_W}px) / ${N})`, backgroundImage: 'repeating-linear-gradient(135deg, rgb(var(--paper-3)) 0 6px, transparent 6px 10px)' }} />
-            ))}
-            <div className="relative flex h-9 border-b border-rule">
-              <div className="shrink-0 px-3 flex items-center text-[length:calc(12px*var(--ts))] text-ink-2" style={{ width: LABEL_W }}>{ko ? '교재' : 'Book'}</div>
-              <div className="flex-1 grid" style={{ gridTemplateColumns: `repeat(${N}, minmax(0, 1fr))` }}>
-                {weeks.map((w, i) => {
-                  const newMonth = i === 0 || w.monday.slice(5, 7) !== weeks[i - 1].monday.slice(5, 7)
-                  return <div key={w.n} title={`${fmtDay(w.monday)}${hol.names.get(w.n) ? ` · ${hol.names.get(w.n)}` : ''}`} className="border-l border-rule/60 text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-tight px-0.5 pt-1 truncate">{newMonth ? fmtDay(w.monday) : w.monday.slice(8, 10).replace(/^0/, '')}</div>
-                })}
-              </div>
+      <div className="flex gap-3 items-start">
+        {/* Task 6: PlanSidebar (grade chips, assigned books, Add to the plan) goes here, left of the table. */}
+        {/* One table: a section per grade, a line per subject with its books across the year */}
+        <section ref={tableRef} className="flex-1 min-w-0 border border-rule rounded bg-surface overflow-x-auto">
+          <div className="min-w-[860px]" role="table" aria-label={ko ? `${cls} 학급 계획` : `${cls} class plan`}>
+            <div role="row" className="grid border-b border-rule bg-paper text-[length:calc(11.5px*var(--ts))] text-ink-3" style={{ gridTemplateColumns: COLS }}>
+              <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? '학년' : 'Gr'}</div>
+              <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? '과목' : 'Subject'}</div>
+              <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? `${theYear} 교재` : `${theYear} books`}</div>
+              <div role="columnheader" className="relative h-[58px]">{header}</div>
             </div>
-            {lanes.map(l => {
-              const overTerm = l.length > 0 && l.total > l.length + 0.01
-              const pastAim = l.aimW !== null && l.total > l.aimW + 0.01
+            {GRADES.map(g => {
+              const isOpen = openGrades.includes(g)
+              const gRows = rows.filter(r => r.grade === g)
+              const gPls = gRows.flatMap(plsOf)
+              const headH = isOpen || !gRows.length ? 32 : Math.max(32, 14 + gRows.length * (STRIP + 2))
               return (
-                <div key={l.pl.id} className="relative h-[64px] border-b border-rule last:border-b-0">
-                  <div className="absolute left-0 top-0 bottom-0 px-3 py-2 flex flex-col justify-center bg-surface border-r border-rule z-[1]" style={{ width: LABEL_W }}>
-                    <span className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink truncate inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: l.tone.alt, boxShadow: `inset 0 0 0 1px ${l.tone.text}` }} />{labelOf(l.pl)}</span>
-                    <span className="text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-snug pl-[9px]">
-                      {l.series?.kind === 'anthology' ? `${l.rows.length} ${l.rows.length === 1 ? 'story' : 'stories'}` : `${l.unitN} ${l.unitN === 1 ? 'unit' : 'units'}`} · {num(l.total)} wk{overTerm ? ` · ${num(l.total - l.length)} past the term` : ''}
-                      {l.pl.aim_date ? <><br />{ko ? '목표' : 'aim'} {fmtDay(l.pl.aim_date)}{pastAim ? ` · ${num(l.total - l.aimW!)} wk after it` : ''}</> : null}
-                    </span>
+                <Fragment key={g}>
+                  <div role="row" className="grid border-b border-rule border-t border-t-rule-2 bg-paper/60" style={{ gridTemplateColumns: COLS, height: headH }}>
+                    <div role="cell" className="px-1 flex items-center">
+                      <button onClick={() => toggleGrade(g)} aria-expanded={isOpen} aria-label={ko ? `${g}학년 ${isOpen ? '접기' : '펴기'}` : `${isOpen ? 'Fold' : 'Open'} Grade ${g}`}
+                        className="px-1 rounded font-display text-[length:calc(17px*var(--ts))] text-ink-2 hover:text-ink whitespace-nowrap">G{g} <span className="text-[length:calc(12px*var(--ts))]">{isOpen ? '▾' : '▸'}</span></button>
+                    </div>
+                    <div role="cell" className="px-2 flex items-center min-w-0 text-[length:calc(12px*var(--ts))]" style={{ gridColumn: 'span 2' }}>
+                      {gPls.length
+                        ? <span className="truncate text-ink-2" title={gPls.map(labelOf).join(' · ')}>{gPls.map(labelOf).join(' · ')}</span>
+                        : <span className="text-ink-3">{ko ? '아직 교재가 없습니다' : 'No books yet'}</span>}
+                    </div>
+                    <div role="cell" className="relative">
+                      <div className="absolute inset-0 overflow-hidden" style={{ marginRight: TRACK_PAD }}>
+                        {backdrop(g)}
+                        {!isOpen && strips(g, gRows)}
+                      </div>
+                    </div>
                   </div>
-                  {l.bars.map(b => {
-                    const t = splitUnitTitle(b.unit.title)
-                    // Phonics bars lead with the pattern ("sh", "a b t s m"), its short form, then the section.
-                    const phonicsLabels = l.series?.strand === 'phonics' ? unitLabels(b.unit.title, true) : null
-                    const name = phonicsLabels ? phonicsLabels[phonicsLabels.length - 1] : t.name
-                    const isDone = done.has(`${l.pl.id}|${b.unit.id}`)
-                    const on = openBar?.placement === l.pl.id && openBar.unit === b.unit.id
-                    const place = { left: `calc(${left(b.viewStart - 1)} + 1px)`, width: `calc((100% - ${LABEL_W}px) * ${(b.viewEnd - b.viewStart + 1) / N} - 2px)` }
-                    // Review weeks after a unit: a striped block in the book's colour.
-                    if (b.review) return (
-                      <div key={b.pacing.id + 'r'} title={`${ko ? '복습' : 'Review'}: ${b.unit.title} · ${num(b.end - b.start + 1)} wk`}
-                        className="absolute top-3 h-[40px] rounded-sm px-1.5 text-[length:calc(11.5px*var(--ts))] leading-[40px] font-semibold overflow-hidden whitespace-nowrap"
-                        style={{ ...place, color: l.tone.text, boxShadow: `inset 0 0 0 1px ${l.tone.edge}`, backgroundImage: `repeating-linear-gradient(135deg, ${l.tone.alt} 0 5px, ${l.tone.fill} 5px 10px)` }}>{ko ? '복습' : 'Review'}</div>
-                    )
-                    const k = l.rows.findIndex(r => r.id === b.pacing.id)
-                    const grip = canDrag && !b.cutRight && k >= 0
-                    return (
-                      <Fragment key={b.pacing.id}>
-                      <button onClick={() => setOpenBar(on ? null : { placement: l.pl.id, unit: b.unit.id })}
-                        title={`${b.unit.title} · ${num(b.pacing.weeks)} wk${isDone ? ' · done' : ''}`}
-                        className={`absolute top-3 h-[40px] rounded-sm px-1.5 text-left text-[length:calc(11.5px*var(--ts))] leading-tight overflow-hidden ${on ? 'ring-2 ring-ink ring-offset-1' : ''}`}
-                        style={{ ...place, background: l.tone.fill, color: l.tone.text, boxShadow: `inset 0 0 0 1px ${l.tone.edge}`, opacity: isDone ? 0.5 : 1 }}>
-                        <span className="block truncate font-semibold">{isDone && <Check size={10} className="inline mr-0.5 -mt-px" />}{name}</span>
-                        {t.badge && <span className="block truncate opacity-80 text-[length:calc(11.5px*var(--ts))]">{t.badge}</span>}
-                      </button>
-                      {grip && (
-                        <button aria-label={ko ? `${name} 길이 조절` : `Make ${name} longer or shorter`} title={ko ? '끌어서 길이 조절 (←/→ 키도 됨). 뒤 단원은 함께 이동' : 'Drag to make this unit longer or shorter (or use ← →); the units after it move along'}
-                          onPointerDown={e => startDrag(e, l.pl, k, b.viewEnd, name)}
-                          onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); nudge(l.pl, k, e.key === 'ArrowRight' ? 0.5 : -0.5) } }}
-                          className="absolute top-3 h-[40px] w-[12px] -ml-[6px] z-[2] cursor-col-resize touch-none group flex justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-                          style={{ left: left(b.viewEnd) }}>
-                          <span className={`w-[3px] my-1.5 rounded ${drag?.plId === l.pl.id && drag.k === k ? 'opacity-90' : 'opacity-0 group-hover:opacity-70 group-focus-visible:opacity-70'}`} style={{ background: l.tone.text }} />
-                        </button>
-                      )}
-                      </Fragment>
-                    )
-                  })}
-                  {l.aimPos !== null && (
-                    <div title={`${ko ? '목표' : 'Aim'}: ${fmtDay(l.pl.aim_date!)}`} className="absolute top-1 bottom-1 w-0 border-l-2 border-dashed border-ink-2 z-[2]" style={{ left: left(l.aimPos - 1) }} />
-                  )}
-                </div>
+                  {isOpen && gRows.map(r => (
+                    <div key={r.key} role="row" className="grid border-b border-rule" style={{ gridTemplateColumns: COLS, height: tall(r) ? TALL_ROW : hasAim(r) ? 50 : 40 }}>
+                      <div role="cell" />
+                      <div role="cell" className="px-2 flex items-center text-[length:calc(12px*var(--ts))] text-ink-2">{ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</div>
+                      <div role="cell" className="px-2 flex items-center min-w-0">{names(r)}</div>
+                      <div role="cell" className="relative">{lane(r)}</div>
+                    </div>
+                  ))}
+                  {/* Task 7: the unit panel opens here, under the open grade's section. */}
+                </Fragment>
               )
             })}
-            {todayPos !== null && <div title={ko ? '오늘' : 'Today'} className="absolute top-0 bottom-0 w-0 border-l-2 border-accent z-[3] pointer-events-none" style={{ left: left(todayPos - 1) }} />}
           </div>
-        </div>
-      )}
-      {lanes.length > 0 && N > 0 && canDrag && <p className="-mt-2 text-[length:calc(12px*var(--ts))] text-ink-3">{ko ? '단원을 눌러 자세히 보고, 오른쪽 끝을 끌어 길이를 바꾸세요. 연간 계획에도 바로 반영됩니다.' : 'Click a unit to see it. Drag its right end to make it longer or shorter; the Year plan changes with it.'}{saving ? (ko ? ' · 저장 중…' : ' · Saving…') : ''}</p>}
-      {drag && tip && draft && (
-        <div className="fixed z-50 pointer-events-none rounded bg-ink text-paper px-2 py-1 text-[length:calc(12px*var(--ts))] shadow" style={{ left: tip.x + 14, top: tip.y + 14 }}>
-          {drag.name}: {num(draft.weeks[drag.k])} {ko ? '주' : 'wk'}{draft.weeks[drag.k] !== drag.w0[drag.k] ? ` (${draft.weeks[drag.k] > drag.w0[drag.k] ? '+' : ''}${num(draft.weeks[drag.k] - drag.w0[drag.k])})` : ''}
-        </div>
-      )}
+        </section>
+      </div>
 
-      {opened && openedUnit && (() => {
-        const t = splitUnitTitle(openedUnit.title)
-        const lessons = p.lessons.filter(x => x.unit_id === openedUnit.id).sort((a, b) => a.sort_order - b.sort_order)
-        // The unit's objective bank only: never lessons' objectives, which for some books came from teachers' plans.
-        const bank = unitBank(p.objectives.filter(o => o.unit_id === openedUnit.id), [])
-        const ids = new Set(lessons.map(x => x.id))
-        const files = p.resources.filter(r => (r.unit_id === openedUnit.id || (r.lesson_id && ids.has(r.lesson_id))) && !!r.url)
-        const row = opened.rows.find(r => r.unit_id === openedUnit.id)
-        const bar = layoutPacing(opened.rows, p.units).find(b => b.unit.id === openedUnit.id)
-        const codes = Array.from(new Set([...bank.flatMap(o => o.ccss), ...openedUnit.ccss_codes]))
-        const isDone = done.has(`${opened.pl.id}|${openedUnit.id}`)
+      <p className="shrink-0 text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-relaxed max-w-[75ch]">
+        {ko ? '같은 줄의 교재는 앞 교재가 끝나는 곳에서 이어집니다. 점선 테두리 = 제안 길이 · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주와 교재 시작 전 주 · 빨간 빗금 = 학기 넘침 · 세로 점선 = 레벨 테스트 · 굵은 점선 = 목표일.' : 'Books on one line follow on: each starts where the one before it ends. Dashed outline = a book’s suggested length. Striped = review weeks. Grey hatching = holiday weeks, and weeks before the curriculum starts (Settings); red = past the book’s term. Vertical dashes = level tests, tagged with the unit each book is on; a heavier dashed line = a book’s aim date.'}
+        {canEdit
+          ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 단원을 끌면 그 단원만 옮겨집니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. Drag a unit to move just that unit. Click a unit to add a review week after it; click a review block to remove it.')
+          : (ko ? ' 이 반의 담임 선생님과 관리자만 바꿀 수 있습니다.' : ' Only this class’s teacher, admin and head teachers change this plan.')}
+      </p>
+
+      {/* Live readout while dragging */}
+      {tip && draft && (() => {
+        const pl = mine.find(x => x.id === tip.pl)
+        if (!pl) return null
+        const h = hol[pl.grade]
+        const segs = segsOf(pl)
+        const rv = rowsOf(pl.id).map(reviewOf)
+        const w = draft.weeks, spans = w.map((x, i) => x + (rv[i] || 0)), total = sumOf(spans), sug = suggestedOf(pl.id) + sumOf(rv), shift = startOf(pl)
+        const pastTerm = shift + total - (termBase(pl) + placementLength(pl.term, yw, h.hc))
+        const segName = (i: number) => { const sg = segs.find(s => i >= s.from && i <= s.to); return sg ? sg.labels[sg.labels.length - 1] : `#${i + 1}` }
+        const mid = Math.ceil(w.length / 2)
         return (
-          <section className="border border-rule rounded bg-surface p-4">
-            <div className="flex items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-[length:calc(15px*var(--ts))] font-semibold text-ink">{t.name}</p>
-                <p className="text-[length:calc(12px*var(--ts))] text-ink-3">{labelOf(opened.pl)}{t.badge ? ` · ${t.badge}` : ''} · {lessons.length} {lessons.length === 1 ? 'lesson' : 'lessons'} · {row ? `${num(row.weeks)} wk` : ''}{bar ? ` · ${bar.start === bar.end ? `week ${num(bar.start)}` : `weeks ${num(bar.start)}–${num(bar.end)}`} of the term` : ''}{isDone ? ' · done' : ''}</p>
-              </div>
-              <button onClick={() => setOpenBar(null)} className="text-ink-3 hover:text-ink" aria-label="Close"><X size={14} /></button>
-            </div>
-            {openedUnit.summary && <p className="mt-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 leading-snug whitespace-pre-line">{sp(openedUnit.summary)}</p>}
-            <div className="mt-3 grid gap-4 md:grid-cols-2">
-              <div>
-                <p className="text-[length:calc(12px*var(--ts))] font-semibold text-ink-2 mb-1">{ko ? '학습 목표' : 'Objectives'}</p>
-                {bank.length > 0
-                  ? <ul className="space-y-1">{bank.map(o => <li key={o.text} className="text-[length:calc(12.5px*var(--ts))] text-ink-2"><span className="italic text-ink-3">Students will</span> {sp(o.text)}</li>)}</ul>
-                  : <p className="text-[length:calc(12.5px*var(--ts))] text-ink-3">{ko ? '이 단원의 학습 목표는 아직 없습니다.' : 'Objectives for this unit are not written yet.'}</p>}
-              </div>
-              {lessons.length > 0 && (
-                <div>
-                  <p className="text-[length:calc(12px*var(--ts))] font-semibold text-ink-2 mb-1">{ko ? '차시' : 'Lessons'}</p>
-                  <ol className="space-y-0.5 text-[length:calc(12.5px*var(--ts))] text-ink-2">{lessons.map((x, i) => <li key={x.id}>{i + 1}. {sp(x.title)}</li>)}</ol>
-                </div>
-              )}
-            </div>
-            {codes.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1">{codes.map(c => { const s = standardInfo(c); return <span key={c} title={standardTitle(c)} className="text-[length:calc(11.5px*var(--ts))] px-1.5 py-0.5 rounded border border-rule text-ink-2 cursor-help">{s.code}{s.plain ? ` · ${s.plain}` : ''}</span> })}</div>
-            )}
-            {files.length > 0 && (
-              <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">{files.map(f => <li key={f.id}><a href={f.url} target="_blank" rel="noreferrer" className="text-[length:calc(12.5px*var(--ts))] text-accent inline-flex items-center gap-1 hover:underline"><ExternalLink size={11} />{f.name || 'File'}</a></li>)}</ul>
-            )}
-          </section>
+          <div className="fixed z-[90] pointer-events-none rounded bg-ink text-paper px-3 py-2 text-[length:calc(12px*var(--ts))] leading-snug shadow-lg tabular-nums max-w-[320px]"
+            style={{ left: Math.min(tip.x + 16, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 330), top: Math.max(8, tip.y - 140) }}>
+            <b>{labelOf(pl)}</b> · {num(total)} {ko ? '주' : 'wk'}<br />
+            {drag?.kind === 'move' ? <>{segName(drag.k)} {ko ? '시작:' : 'starts after'} {whenEnds(shift + sumOf(spans.slice(0, drag.k)), h)} · {ko ? '뒤 단원은 그대로' : 'the units after stay put'}<br /></> : drag?.kind === 'div' ? <>{segName(drag.k)}: {num(w[drag.k])} {ko ? '주' : 'wk'} · {ko ? '뒤 단원은 함께 이동' : 'the rest move along'}<br /></> : <>≈ {num(total / Math.max(1, w.length))} {ko ? '주/단원' : 'wk each'}<br /></>}
+            {segName(mid - 1)} {ko ? '끝:' : 'done by'} {whenEnds(shift + sumOf(spans.slice(0, mid - 1)) + w[mid - 1], h)} · {ko ? '끝나는 날:' : 'finishes'} {whenEnds(shift + total, h)}<br />
+            {pins.map(pn => { const tag = tagAt(segs, spans, shift, h, pn.col); return tag ? <span key={pn.label}>{pn.label}: {tag === '✓' ? (ko ? '끝남' : 'finished') : tag}<br /></span> : null })}
+            {Math.abs(total - sug) < 0.01 ? (ko ? '제안과 같음' : 'Same as suggested') : `${total > sug ? '+' : '−'}${num(Math.abs(total - sug))} ${ko ? '주 (제안' : 'wk vs suggested ('}${num(sug)})`}
+            {placementLength(pl.term, yw, h.hc) > 0 && pastTerm > 0.01 && <><br /><span className="text-warn">{ko ? `학기보다 ${num(pastTerm)}주 넘침` : `Runs ${num(pastTerm)} wk past ${pl.term === 'year' ? 'the year' : 'the term'}`}</span></>}
+          </div>
         )
       })()}
+      {rvPop && (() => {
+        const pl = mine.find(x => x.id === rvPop.plId)
+        if (!pl) return null
+        const rowsP = rowsOf(pl.id), ends = sectionEnds(rowsP, p.units), name = labelOf(pl)
+        const opt = (wk: number, text: string) => <button key={wk} onClick={() => setReview([{ id: rvPop.rowId, review_weeks: wk }], `${name} · ${pl.english_class} G${pl.grade}`)} aria-pressed={rvPop.now === wk} className={`h-7 px-2.5 rounded border text-[length:calc(12px*var(--ts))] ${rvPop.now === wk ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:text-ink'}`}>{text}</button>
+        const allSet = ends.length > 0 && ends.every(id => reviewOf(rowsP.find(r => r.id === id)!) > 0)
+        return (
+          <div data-pop role="dialog" aria-label={ko ? '복습 주' : 'Review weeks'} className="fixed z-[95] rounded border border-rule-2 bg-surface shadow-lg p-3 flex flex-col gap-2 w-[280px]"
+            style={{ left: Math.max(8, Math.min(rvPop.x - 140, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 290)), top: Math.min(rvPop.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150) }}>
+            <p className="m-0 text-[length:calc(12.5px*var(--ts))] text-ink">{ko ? '이 단원 뒤 복습:' : 'Review after'} <b>{rvPop.label}</b></p>
+            <div className="flex gap-1.5 flex-wrap">{opt(0, ko ? '없음' : 'None')}{opt(0.5, ko ? '½주' : '½ wk')}{opt(1, ko ? '1주' : '1 wk')}{opt(2, ko ? '2주' : '2 wk')}</div>
+            {rvPop.now > 0 && <button onClick={() => setReview([{ id: rvPop.rowId, review_weeks: 0 }], `${name} · ${pl.english_class} G${pl.grade}`)} className="self-start inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline"><Trash2 size={12} />{ko ? '이 복습 지우기' : 'Remove this review block'}</button>}
+            {ends.length > 0 && <button onClick={() => setReview(ends.map(id => ({ id, review_weeks: allSet ? 0 : 1 })), `${name} · ${pl.english_class} G${pl.grade}`)} className="self-start text-[length:calc(12px*var(--ts))] text-accent hover:underline">
+              {allSet ? (ko ? '모든 단원군 뒤 복습 지우기' : `Take out the review after every section (${ends.length})`) : (ko ? `모든 단원군 뒤에 복습 1주 (${ends.length})` : `1 wk review after every section (${ends.length})`)}
+            </button>}
+          </div>
+        )
+      })()}
+      {bookPop && (() => {
+        const pl = mine.find(x => x.id === bookPop.plId)
+        if (!pl) return null
+        const rowsP = rowsOf(pl.id), suggested = suggestedWeeks(pl.id), same = changedWeeks(rowsP, suggested).length === 0
+        const now = sumOf(rowsP.map(r => Math.max(0.5, Number(r.weeks) || 0)))
+        return (
+          <div data-pop role="dialog" aria-label={labelOf(pl)} className="fixed z-[95] rounded border border-rule-2 bg-surface shadow-lg p-3 flex flex-col gap-2 w-[280px]"
+            style={{ left: Math.max(8, Math.min(bookPop.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 290)), top: Math.min(bookPop.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 120) }}>
+            <p className="m-0 text-[length:calc(12.5px*var(--ts))] text-ink"><b>{labelOf(pl)}</b> · {pl.english_class} G{pl.grade}</p>
+            <p className="m-0 text-[length:calc(12px*var(--ts))] text-ink-3 tabular-nums">
+              {!rowsP.length ? (ko ? '아직 계획에 단원이 없습니다.' : 'No units on the plan yet.') : same ? (ko ? `제안 길이 그대로입니다 (${num(now)}주).` : `At the suggested lengths (${num(now)} wk).`) : (ko ? `지금 ${num(now)}주 · 제안 ${num(sumOf(suggested))}주` : `Now ${num(now)} wk · suggested ${num(sumOf(suggested))} wk`)}
+            </p>
+            <button disabled={same || saving} onClick={() => { setBookPop(null); void save(pl, suggested, 'reset to suggested lengths on the class plan') }}
+              className={`${btn} self-start disabled:opacity-40`}><RotateCcw size={12} />{ko ? '제안 길이로 되돌리기' : 'Reset to suggested lengths'}</button>
+          </div>
+        )
+      })()}
+      {canEdit && mine.some(x => rowsOf(x.id).some(rr => Math.abs(Number(rr.weeks) - (p.units.find(u => u.id === rr.unit_id)?.default_weeks || 2)) > 1e-9)) && (
+        <p className="text-[length:calc(11.5px*var(--ts))] text-ink-3 -mt-1 inline-flex items-center gap-1"><RotateCcw size={11} />{ko ? '바꾼 길이는 교재 이름을 눌러 제안 길이로 되돌릴 수 있습니다.' : 'Changed lengths can be reset to the suggested ones: click the book’s name.'}</p>
+      )}
     </div>
   )
 }

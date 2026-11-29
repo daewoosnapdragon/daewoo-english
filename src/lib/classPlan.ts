@@ -4,7 +4,7 @@ import { viewShift, type CurriculumPlacement, type HolidayCounts, type SemesterL
 // ─── Class plans: the pure parts of the one pacing screen ──────────────────
 // Which year opens, where follow-on books start, where added units go, how a
 // pasted list becomes parts, which other classes share a book, and how a zoom
-// maps to columns. See ClassPlansView.tsx.
+// maps to columns. See ClassPlanView.tsx.
 
 /** The year the screen opens on: the newest academic year with a semester start date, else the active year, else none. */
 export function defaultPlanningYear(semesters: SemesterLike[], activeYear: string | undefined): string {

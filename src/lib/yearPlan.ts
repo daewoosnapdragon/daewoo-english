@@ -6,7 +6,7 @@ import { addDays, mondayOf, termDates, weekList, type CurriculumPlacement, type 
 // between two units and one gets what the other loses. Weeks move in halves
 // and no unit goes below half a week, as setPacingWeeks stores them. The
 // pointer is read in columns of the year view; holiday columns are not
-// teaching weeks, so they are skipped. See YearPlanView.tsx.
+// teaching weeks, so they are skipped. See ClassPlanView.tsx.
 
 const half = (n: number) => Math.round(n * 2) / 2
 

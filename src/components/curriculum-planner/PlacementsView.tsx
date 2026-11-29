@@ -35,14 +35,15 @@ const badge = 'inline-flex items-center h-4 px-1 rounded bg-paper-3 text-ink-3 t
 const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10)
 const rowKey = (cls: string, grade: number) => `${cls}|${grade}`
 
-export default function MapView() {
+export default function MapView({ year: sharedYear, onYear }: { year?: string; onYear?: (y: string) => void } = {}) {
   const { currentTeacher, language, showToast, confirmDialog, semesters, activeSemester } = useApp()
   const ko = language === 'ko'
   const me = currentTeacher?.id || ''
   const p = usePlanner()
   const years = useMemo(() => { const ys = academicYears(semesters); if (activeSemester && !ys.includes(activeSemester.academic_year)) ys.unshift(activeSemester.academic_year); return ys }, [semesters, activeSemester])
   const [year, setYear] = useState<string>(activeSemester?.academic_year || '')
-  const theYear = year || activeSemester?.academic_year || years[0] || ''
+  // The Curriculum page's shared year when it is given (its picker then changes the page's year).
+  const theYear = sharedYear || year || activeSemester?.academic_year || years[0] || ''
   const yw = useMemo(() => yearWeeks(semesters, theYear), [semesters, theYear])
   // A half with no dates in Settings is not offered, and its tags are not shown.
   const terms = useMemo(() => termsFor(yw), [yw])
@@ -103,7 +104,7 @@ export default function MapView() {
     <div>
       <div className="flex items-end gap-3 flex-wrap mb-2">
         <label className="text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '학년도' : 'Year'}<br />
-          <select value={theYear} onChange={e => { setYear(e.target.value); setOpen(null); setPlacing(null); setCopying(null) }} className={sel}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>
+          <select value={theYear} onChange={e => { if (onYear) onYear(e.target.value); else setYear(e.target.value); setOpen(null); setPlacing(null); setCopying(null) }} className={sel}>{(years.includes(theYear) ? years : [theYear, ...years]).map(y => <option key={y} value={y}>{y}</option>)}</select>
         </label>
         <span className="text-[length:calc(12px*var(--ts))] text-ink-3 pb-2">{terms.filter(t => t !== 'year').map(t => `${ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en} ${yw[t as 'spring' | 'fall'].length}${ko ? '주' : ' wk'}`).join(' · ')} · {masters.length} {ko ? '개 배치' : masters.length === 1 ? 'book placed' : 'books placed'}</span>
       </div>
