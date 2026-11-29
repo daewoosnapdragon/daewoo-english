@@ -318,7 +318,7 @@ export function sectionKey(title: string): string {
   const badge = splitUnitTitle(title).badge
   const m = badge.match(/^M(\d+)/i)
   // A novel's "Week N" is a reading-schedule note, not a section: each chapter keeps its own bar.
-  return m ? 'M' + m[1] : (/^(unit|lesson|school link|week)\s*\d+/i.test(badge) || !badge ? 'other' : badge)
+  return m ? 'M' + m[1] : (/^(unit|lesson|school link|week|ch|chapter)\s*\d+/i.test(badge) || !badge ? 'other' : badge)
 }
 
 /** The plan rows that end a run of one section or module, in plan order: where "Review after every section" puts a review week. */

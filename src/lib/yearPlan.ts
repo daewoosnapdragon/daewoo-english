@@ -173,6 +173,7 @@ export function unitLabel(title: string, phonics: boolean): string {
   const sl = t.name.match(/^School Link\s*(\d+)/i)
   // A novel's chapters ("Week 1 · Ch 1 Pack") are named by chapter, not by week.
   if (/^Week\s*\d+$/i.test(t.badge)) return t.name
+  if (/^Ch\s*\d+$/i.test(t.badge)) return `${t.badge} ${t.name}`
   return t.badge || (sl ? `SL ${sl[1]}` : t.name)
 }
 

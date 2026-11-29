@@ -150,3 +150,24 @@ export function planSplit(seriesName: string, levels: CatalogueEntry[], db: Upda
   const pairs = oldUnits.filter(u => target.has(u.title)).map(u => ({ old: u.id, new: target.get(u.title)! }))
   return { oldBookId: old.id, ready, pairs, unmatched: unmatchedOf(db, oldUnits.filter(u => !target.has(u.title)).map(u => u.id)), classes: classesOn(db, [old.id]) }
 }
+
+/**
+ * Units a split made: a matched unit whose catalogue entry `replaces` an old title, followed by new units with no
+ * match of their own (A Wolf Called Wander's "Ch 1 · Pack" took over "Ch 1 Pack, 2 Watch", and "Ch 2 · Watch" is new).
+ * The followers go on every class plan that has the lead, right after it, sharing its time.
+ */
+export function splitFollowers(entry: CatalogueEntry, plan: BookPlan): { lead: number; followers: number[] }[] {
+  const paired = new Set(plan.pairs.map(p => p.new_index))
+  const units = entry.book.units
+  const out: { lead: number; followers: number[] }[] = []
+  units.forEach((u, j) => {
+    if (!paired.has(j) || !(u.replaces || []).length) return
+    const followers: number[] = []
+    for (let i = j + 1; i < units.length && !paired.has(i); i++) followers.push(i)
+    if (followers.length) out.push({ lead: j, followers })
+  })
+  return out
+}
+
+/** A lead's weeks shared with its followers: half weeks, at least half a week each. */
+export const splitShare = (weeks: number, parts: number) => Math.max(0.5, Math.floor((Number(weeks) || 0) / Math.max(1, parts) * 2 + 1e-9) / 2)

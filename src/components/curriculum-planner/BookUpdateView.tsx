@@ -48,13 +48,15 @@ export default function BookUpdateView({ onClose, onChanged }: { onClose: () => 
   const waiting = plans.filter(x => x.p.status !== 'up-to-date')
 
   const runOne = async (e: CatalogueEntry, p: BookPlan) => {
-    const err = await replaceBook(e, p)
+    const { error: err, note } = await replaceBook(e, p)
     if (err) { showToast(`${bookLabel(e)}: ${err}`, { tone: 'error' }); return false }
+    if (note) { showToast(`${bookLabel(e)}: ${note}`, { tone: 'error' }); return 'noted' as const }
     return true
   }
   const updateOne = async (e: CatalogueEntry, p: BookPlan) => {
     setBusy(e.key)
-    if (await runOne(e, p)) { showToast(ko ? `${bookLabel(e)} 업데이트됨` : `${bookLabel(e)} updated`); onChanged() }
+    const ran = await runOne(e, p)
+    if (ran) { if (ran !== 'noted') showToast(ko ? `${bookLabel(e)} 업데이트됨` : `${bookLabel(e)} updated`); onChanged() }
     await reload(); setBusy(null)
   }
   const runSplit = async (s: SplitPlan) => {
@@ -71,18 +73,22 @@ export default function BookUpdateView({ onClose, onChanged }: { onClose: () => 
       confirmLabel: ko ? '업데이트' : 'Update all',
     })) return
     setBusy('all')
-    let fresh = db, i = 0
+    let fresh = db, i = 0, noted = 0
     for (const { e } of waiting) {
       i += 1; setProgress(`${i} / ${waiting.length}`)
       // Re-plan against the latest database: an earlier book may have changed what this one sees.
       const p = fresh ? planBook(e, fresh) : null
-      if (p && p.status !== 'up-to-date' && !(await runOne(e, p))) break
+      const ran = p && p.status !== 'up-to-date' ? await runOne(e, p) : true
+      if (!ran) break
+      if (ran === 'noted') noted++
       fresh = await reload()
     }
     const s = fresh && catalogue ? planSplit(SPLIT_SERIES, catalogue.filter(e => e.book.series === SPLIT_SERIES), fresh) : null
     if (s?.ready) { setProgress(SPLIT_SERIES); const err = await splitBook(SPLIT_SERIES, s); if (err) showToast(err, { tone: 'error' }); await reload() }
     setProgress(''); setBusy(null); onChanged()
-    showToast(ko ? '업데이트를 마쳤습니다' : 'The books are up to date')
+    showToast(noted
+      ? (ko ? `업데이트를 마쳤습니다. 책 ${noted}권은 새 단원을 Class plans에서 직접 체크해 주세요.` : `The books are up to date. ${noted === 1 ? 'One book' : `${noted} books`} still need some new parts ticked on Class plans.`)
+      : (ko ? '업데이트를 마쳤습니다' : 'The books are up to date'), noted ? { tone: 'error' } : {})
   }
 
   const loading = !catalogue || (!db && !missing)

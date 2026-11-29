@@ -358,10 +358,12 @@ describe('novel chapters', () => {
     expect(unitLabel('Week 1 · Ch 1 Pack', false)).toBe('Ch 1 Pack')
     expect(unitLabels('Week 1 · Ch 2 Watch', false)).toEqual(['Ch 2 Watch', 'Ch 2', '2'])
     expect(unitLabels('Unit 3 · Animals', false)).toEqual(['Unit 3', 'U3', '3'])
+    expect(unitLabels('Ch 1 · Pack', false)).toEqual(['Ch 1 Pack', 'Ch 1', '1'])
   })
   it('a week is not a section, so two chapters of one week are two bars', async () => {
     const { sectionKey } = await import('@/lib/curriculumPacing')
     expect(sectionKey('Week 1 · Ch 1 Pack')).toBe('other')
+    expect(sectionKey('Ch 2 · Watch')).toBe('other')
     expect(sectionKey('M4 W1 · Being a Good Friend')).toBe('M4')
   })
 })

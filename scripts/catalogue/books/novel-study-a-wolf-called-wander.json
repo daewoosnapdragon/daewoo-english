@@ -8,7 +8,7 @@
   "source": "A Wolf Called Wander Grade 5 Novel Study Proposal (Snapdragon, spring 2027)",
   "units": [
     {
-      "title": "Week 1 · Ch 1 Pack",
+      "title": "Ch 1 · Pack",
       "summary": "Big question: What does it mean to belong to a pack?\nLanguage: Present simple: I vs. he/she (-s, -es, -ies)\nPhonics / vocab: Wolf Words wall; animal family words\nListening: Real wolf howls and growls\nJourney thread: Launch the map; meet the real OR-7",
       "default_weeks": 0.5,
       "ccss": [],
@@ -57,11 +57,12 @@
         }
       ],
       "replaces": [
+        "Week 1 · Ch 1 Pack",
         "Week 1 · Ch 1 Pack, 2 Watch"
       ]
     },
     {
-      "title": "Week 1 · Ch 2 Watch",
+      "title": "Ch 2 · Watch",
       "summary": "Big question: What does it mean to belong to a pack?\nLanguage: Present simple: I vs. he/she (-s, -es, -ies)\nPhonics / vocab: Wolf Words wall; animal family words\nListening: Real wolf howls and growls\nJourney thread: Launch the map; meet the real OR-7",
       "default_weeks": 0.5,
       "ccss": [],
@@ -107,10 +108,13 @@
             "ELD-LA.4-5.Narrate.Interpretive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 1 · Ch 2 Watch"
       ]
     },
     {
-      "title": "Week 2 · Ch 3 Rival",
+      "title": "Ch 3 · Rival",
       "summary": "Big question: What makes someone a leader?\nLanguage: Prepositions of place; because / so / when\nPhonics / vocab: Word family: lead, leader, leadership\nListening: Sequence events from a read-aloud\nJourney thread: What is a territory?",
       "default_weeks": 0.5,
       "ccss": [],
@@ -159,11 +163,12 @@
         }
       ],
       "replaces": [
+        "Week 2 · Ch 3 Rival",
         "Week 2 · Ch 3 Rival, 4 Fight"
       ]
     },
     {
-      "title": "Week 2 · Ch 4 Fight",
+      "title": "Ch 4 · Fight",
       "summary": "Big question: What makes someone a leader?\nLanguage: Prepositions of place; because / so / when\nPhonics / vocab: Word family: lead, leader, leadership\nListening: Sequence events from a read-aloud\nJourney thread: What is a territory?",
       "default_weeks": 0.5,
       "ccss": [],
@@ -211,10 +216,13 @@
             "ELD-LA.4-5.Inform.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 2 · Ch 4 Fight"
       ]
     },
     {
-      "title": "Week 3 · Ch 5 Elk",
+      "title": "Ch 5 · Elk",
       "summary": "Big question: Why does Swift give up his name?\nLanguage: Sensory verbs + adjectives\nPhonics / vocab: Sensory word bank\nListening: Forest soundscape\nJourney thread: Names: our English and Korean names",
       "default_weeks": 0.5,
       "ccss": [],
@@ -263,11 +271,12 @@
         }
       ],
       "replaces": [
+        "Week 3 · Ch 5 Elk",
         "Week 3 · Ch 5 Elk, 6 Pain"
       ]
     },
     {
-      "title": "Week 3 · Ch 6 Pain",
+      "title": "Ch 6 · Pain",
       "summary": "Big question: Why does Swift give up his name?\nLanguage: Sensory verbs + adjectives\nPhonics / vocab: Sensory word bank\nListening: Forest soundscape\nJourney thread: Names: our English and Korean names",
       "default_weeks": 0.5,
       "ccss": [],
@@ -314,10 +323,13 @@
             "ELD-LA.4-5.Narrate.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 3 · Ch 6 Pain"
       ]
     },
     {
-      "title": "Week 4 · Ch 7 Raven",
+      "title": "Ch 7 · Raven",
       "summary": "Big question: Who helps us when we are alone?\nLanguage: Pronoun reference\nPhonics / vocab: Wolf Words decoding (black river = road)\nListening: Nonfiction clip on ravens and wolves\nJourney thread: Animal partnerships and food webs",
       "default_weeks": 0.5,
       "ccss": [],
@@ -366,11 +378,12 @@
         }
       ],
       "replaces": [
+        "Week 4 · Ch 7 Raven",
         "Week 4 · Ch 7 Raven, 8 Found"
       ]
     },
     {
-      "title": "Week 4 · Ch 8 Found",
+      "title": "Ch 8 · Found",
       "summary": "Big question: Who helps us when we are alone?\nLanguage: Pronoun reference\nPhonics / vocab: Wolf Words decoding (black river = road)\nListening: Nonfiction clip on ravens and wolves\nJourney thread: Animal partnerships and food webs",
       "default_weeks": 0.5,
       "ccss": [],
@@ -418,10 +431,13 @@
             "ELD-LA.4-5.Narrate.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 4 · Ch 8 Found"
       ]
     },
     {
-      "title": "Week 5 · Ch 9 Lightning",
+      "title": "Ch 9 · Lightning",
       "summary": "Big question: Are humans a danger to wolves?\nLanguage: Present-tense narration to past-tense retell\nPhonics / vocab: Multiple-meaning words (lightning)\nListening: Partner oral retell from a hunter's view\nJourney thread: Book map vs. OR-7's real route",
       "default_weeks": 0.5,
       "ccss": [],
@@ -470,11 +486,12 @@
         }
       ],
       "replaces": [
+        "Week 5 · Ch 9 Lightning",
         "Week 5 · Ch 9 Lightning, 10 Canyon"
       ]
     },
     {
-      "title": "Week 5 · Ch 10 Canyon",
+      "title": "Ch 10 · Canyon",
       "summary": "Big question: Are humans a danger to wolves?\nLanguage: Present-tense narration to past-tense retell\nPhonics / vocab: Multiple-meaning words (lightning)\nListening: Partner oral retell from a hunter's view\nJourney thread: Book map vs. OR-7's real route",
       "default_weeks": 0.5,
       "ccss": [],
@@ -522,10 +539,13 @@
             "ELD-LA.4-5.Narrate.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 5 · Ch 10 Canyon"
       ]
     },
     {
-      "title": "Week 6 · Ch 11 Almost",
+      "title": "Ch 11 · Almost",
       "summary": "Big question: What is the difference between wild and tame?\nLanguage: Comparatives\nPhonics / vocab: Antonyms; shades of meaning\nListening: Listener role focus\nJourney thread: Fences, farms and roads",
       "default_weeks": 0.5,
       "ccss": [],
@@ -574,11 +594,12 @@
         }
       ],
       "replaces": [
+        "Week 6 · Ch 11 Almost",
         "Week 6 · Ch 11 Almost, 12 Food"
       ]
     },
     {
-      "title": "Week 6 · Ch 12 Food",
+      "title": "Ch 12 · Food",
       "summary": "Big question: What is the difference between wild and tame?\nLanguage: Comparatives\nPhonics / vocab: Antonyms; shades of meaning\nListening: Listener role focus\nJourney thread: Fences, farms and roads",
       "default_weeks": 0.5,
       "ccss": [],
@@ -626,10 +647,13 @@
             "ELD-LA.4-5.Narrate.Interpretive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 6 · Ch 12 Food"
       ]
     },
     {
-      "title": "Week 7 · Ch 13 Fear",
+      "title": "Ch 13 · Fear",
       "summary": "Big question: Can you be brave and afraid at the same time?\nLanguage: Prepositions of movement; although / but\nPhonics / vocab: Landscape vocabulary\nListening: Dictation\nJourney thread: Korea link: the Jirisan bear",
       "default_weeks": 0.5,
       "ccss": [],
@@ -678,11 +702,12 @@
         }
       ],
       "replaces": [
+        "Week 7 · Ch 13 Fear",
         "Week 7 · Ch 13 Fear, 14 Water"
       ]
     },
     {
-      "title": "Week 7 · Ch 14 Water",
+      "title": "Ch 14 · Water",
       "summary": "Big question: Can you be brave and afraid at the same time?\nLanguage: Prepositions of movement; although / but\nPhonics / vocab: Landscape vocabulary\nListening: Dictation\nJourney thread: Korea link: the Jirisan bear",
       "default_weeks": 0.5,
       "ccss": [],
@@ -730,10 +755,13 @@
             "ELD-LA.4-5.Inform.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 7 · Ch 14 Water"
       ]
     },
     {
-      "title": "Week 8 · Ch 15 Mountain",
+      "title": "Ch 15 · Mountain",
       "summary": "Big question: What makes a family?\nLanguage: Modals for rules (must, should, can't)\nPhonics / vocab: Group nouns (herd, pack, flock)\nListening: Read-aloud: listen for signal words\nJourney thread: Pacific Northwest habitats",
       "default_weeks": 0.5,
       "ccss": [],
@@ -782,11 +810,12 @@
         }
       ],
       "replaces": [
+        "Week 8 · Ch 15 Mountain",
         "Week 8 · Ch 15 Mountain, 16 Hunt"
       ]
     },
     {
-      "title": "Week 8 · Ch 16 Hunt",
+      "title": "Ch 16 · Hunt",
       "summary": "Big question: What makes a family?\nLanguage: Modals for rules (must, should, can't)\nPhonics / vocab: Group nouns (herd, pack, flock)\nListening: Read-aloud: listen for signal words\nJourney thread: Pacific Northwest habitats",
       "default_weeks": 0.5,
       "ccss": [],
@@ -834,10 +863,13 @@
             "ELD-SI.4-5.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 8 · Ch 16 Hunt"
       ]
     },
     {
-      "title": "Week 9 · Ch 17 Track",
+      "title": "Ch 17 · Track",
       "summary": "Big question: What do you do when your plan fails?\nLanguage: Time connectives; short sentences for effect\nPhonics / vocab: Suffixes -less / -ful\nListening: News clip on wildfires and wildlife\nJourney thread: Wildlife crossings in Korea",
       "default_weeks": 0.5,
       "ccss": [],
@@ -886,11 +918,12 @@
         }
       ],
       "replaces": [
+        "Week 9 · Ch 17 Track",
         "Week 9 · Ch 17 Track, 18 Run"
       ]
     },
     {
-      "title": "Week 9 · Ch 18 Run",
+      "title": "Ch 18 · Run",
       "summary": "Big question: What do you do when your plan fails?\nLanguage: Time connectives; short sentences for effect\nPhonics / vocab: Suffixes -less / -ful\nListening: News clip on wildfires and wildlife\nJourney thread: Wildlife crossings in Korea",
       "default_weeks": 0.5,
       "ccss": [],
@@ -938,10 +971,13 @@
             "ELD-LA.4-5.Narrate.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 9 · Ch 18 Run"
       ]
     },
     {
-      "title": "Week 10 · Ch 19 Howl",
+      "title": "Ch 19 · Howl",
       "summary": "Big question: What is home?\nLanguage: Contrast connectors\nPhonics / vocab: Unit vocabulary review\nListening: Author video; debate listening\nJourney thread: Finish the map: about 1,600 km",
       "default_weeks": 0.5,
       "ccss": [],
@@ -990,11 +1026,12 @@
         }
       ],
       "replaces": [
+        "Week 10 · Ch 19 Howl",
         "Week 10 · Ch 19 Howl, 20 Pack"
       ]
     },
     {
-      "title": "Week 10 · Ch 20 Pack",
+      "title": "Ch 20 · Pack",
       "summary": "Big question: What is home?\nLanguage: Contrast connectors\nPhonics / vocab: Unit vocabulary review\nListening: Author video; debate listening\nJourney thread: Finish the map: about 1,600 km",
       "default_weeks": 0.5,
       "ccss": [],
@@ -1041,6 +1078,9 @@
             "ELD-LA.4-5.Inform.Expressive"
           ]
         }
+      ],
+      "replaces": [
+        "Week 10 · Ch 20 Pack"
       ]
     }
   ]

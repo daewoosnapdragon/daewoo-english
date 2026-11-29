@@ -135,3 +135,25 @@ describe('planBook for novels', () => {
     expect(planBook({ ...e, book: { ...e.book, title: 'Hatchet' } }, d).status).toBe('new')
   })
 })
+
+describe('splitFollowers', () => {
+  const entry = (titles: [string, string[]?][]) => ({ key: 'k', version: 'v', book: { series: 'Novel study', level: '', source: 's', units: titles.map(([title, replaces]) => ({ title, replaces, lessons: [], objectives: [] })) } }) as any
+  const plan = (pairs: number[]) => ({ key: 'k', status: 'replace', absorbIds: [], pairs: pairs.map((n, i) => ({ old: 'o' + i, new_index: n })), unmatched: [], classes: [] }) as any
+  it('a lead that replaced a two-chapter unit brings its unmatched next chapter', async () => {
+    const { splitFollowers } = await import('@/lib/catalogueUpdate')
+    const e = entry([['Ch 1 · Pack', ['Week 1 · Ch 1 Pack, 2 Watch']], ['Ch 2 · Watch', ['Week 1 · Ch 2 Watch']], ['Ch 3 · Rival', ['Week 2 · Ch 3 Rival, 4 Fight']], ['Ch 4 · Fight']])
+    expect(splitFollowers(e, plan([0, 2]))).toEqual([{ lead: 0, followers: [1] }, { lead: 2, followers: [3] }])
+  })
+  it('nothing when every new unit has a match, or the unmatched unit follows a lead that replaced nothing', async () => {
+    const { splitFollowers } = await import('@/lib/catalogueUpdate')
+    expect(splitFollowers(entry([['A', ['a']], ['B', ['b']]]), plan([0, 1]))).toEqual([])
+    expect(splitFollowers(entry([['Unit 1'], ['Unit 2']]), plan([0]))).toEqual([])
+  })
+  it('shares a lead week in half weeks, never under half a week', async () => {
+    const { splitShare } = await import('@/lib/catalogueUpdate')
+    expect(splitShare(1, 2)).toBe(0.5)
+    expect(splitShare(2, 2)).toBe(1)
+    expect(splitShare(0.5, 2)).toBe(0.5)
+    expect(splitShare(1.5, 2)).toBe(0.5)
+  })
+})
