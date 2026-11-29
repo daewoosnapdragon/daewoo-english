@@ -247,14 +247,14 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const fontPx = 11 * (typeof document !== 'undefined' ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ts')) || 1) : 1)
   /** Undo after a saving change: the toast puts the rows it changed (`patched`) back as they were before it (one level); other rows keep what they have then. */
   const snapOf = (plId: string, patched: string[]) => ({ rows: masterRows(p.pacing, plId).map(r => ({ ...r })), placementIds: [plId], patched })
-  const undoToast = (snap: ReturnType<typeof snapOf>, message: string, label: string) => offerPacingUndo({ message, snap, label, ko, showToast, reload: p.reload, busy: setSaving })
+  const undoToast = (snap: ReturnType<typeof snapOf>, message: string, label: string) => offerPacingUndo({ message, snap, label, ko, showToast, reload: p.reloadPlans, busy: setSaving })
   /** The toasts' words, the same as the unit panel's: "Into Reading 2: plan saved", "Into Reading 2: review weeks saved". */
   const savedMsg = (name: string) => ko ? `${name}: 계획을 저장했습니다` : `${name}: plan saved`
   const reviewMsg = (name: string) => ko ? `${name}: 복습 주를 저장했습니다` : `${name}: review weeks saved`
   const setReview = async (patches: { id: string; review_weeks: number }[], what: string, pl?: CurriculumPlacement) => {
     setRvPop(null); setSaving(true)
     const snap = pl ? snapOf(pl.id, patches.map(x => x.id)) : null
-    if (!fail(await setReviewWeeks(patches, what))) { await p.reload(); if (snap && pl) undoToast(snap, reviewMsg(labelOf(pl)), `review weeks in ${what}`) }
+    if (!fail(await setReviewWeeks(patches, what))) { p.patchPacing(patches.map(x => ({ id: x.id, review_weeks: Math.max(0, Math.round(x.review_weeks * 2) / 2) }))); void p.reloadPlans(); if (snap && pl) undoToast(snap, reviewMsg(labelOf(pl)), `review weeks in ${what}`) }
     setSaving(false)
   }
   // A book's rows in plan order, read once per render (every line's drawing asks for them several times).
@@ -281,9 +281,11 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     setSaving(true)
     const snap = snapOf(pl.id, patches.map(x => x.id)), label = `${labelOf(pl)} · ${pl.english_class} G${pl.grade} ${what}`
     const err = await patchMasterRows(patches, label)
-    if (!fail(err)) { await p.reload(); undoToast(snap, savedMsg(labelOf(pl)), label) }
+    // Shown at once; the plans are read again in the background, so the next drag never waits on a reload.
+    if (!fail(err)) { p.patchPacing(patches.map(x => ({ id: x.id, weeks: Math.max(0.5, Math.round(x.weeks * 2) / 2) }))); undoToast(snap, savedMsg(labelOf(pl)), label) }
     if (draftRef.current?.id === pl.id) setDraft(null)
     setSaving(false)
+    void p.reloadPlans()
   }
   /** What a drag saves: the drawn lengths from where the class is onward; units before it keep their stored lengths (their drawn lengths come from the anchor, and no drag changes them). */
   const toSave = (pl: CurriculumPlacement, drawn: number[]) => { const an = anchorOf(pl), rs = rowsOf(pl.id); return drawn.map((x, i) => an && i < an.index && rs[i] ? Number(rs[i].weeks) : x) }
