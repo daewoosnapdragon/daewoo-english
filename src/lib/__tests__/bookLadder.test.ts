@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { LADDERS, resolveLadders, ladderMarks, neighbours, compareLevels } from '../bookLadder'
+import { LADDERS, resolveLadders, ladderMarks, neighbours, compareLevels, startingModules } from '../bookLadder'
 import type { ResolvedLadder } from '../bookLadder'
 import type { CurriculumBook, CurriculumSeries } from '../curriculumCore'
 import type { CurriculumPlacement, Term } from '../curriculumPacing'
@@ -234,5 +234,15 @@ describe('Easy Reading Plus books', () => {
     expect(easy.map(x => x.book?.id)).toEqual(['easy-1', 'er1p', 'easy-2', 'er2p', 'easy-3', 'er3p'])
     expect(r.others.map(b => b.id)).not.toContain('er1p')
     expect(marksFor(ladderOf(r, 'reading'), [pl('a', 'easy-3', 'fall')])).toMatchObject({ 'Easy Reading 3 Plus': 'next', 'Rich Reading Basic 1': 'jump' })
+  })
+})
+
+describe('startingModules', () => {
+  it("uses last year's modules when known", () => {
+    expect(startingModules(['M1', 'M2'], ['M1', 'M2', 'M3', 'M4'])).toEqual(['M1', 'M2'])
+  })
+  it('falls back to every module when last year is unknown or no longer matches', () => {
+    expect(startingModules([], ['M1', 'M2'])).toEqual(['M1', 'M2'])
+    expect(startingModules(['M9'], ['M1', 'M2'])).toEqual(['M1', 'M2'])
   })
 })

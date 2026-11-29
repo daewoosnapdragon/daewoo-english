@@ -6,34 +6,36 @@ import { STRAND_LABEL, bookName, levelShort, type CurriculumBook } from '@/lib/c
 import { TERMS, TERM_LABEL, groupByModule, planModuleKeys, planModules, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { assignBook } from '@/lib/curriculumPlacementsData'
 import { lastYearFor } from '@/lib/yearPlan'
-import { compareLevels, ladderMarks, neighbours, resolveLadders, type Mark, type ResolvedTrack, type Rung } from '@/lib/bookLadder'
+import { compareLevels, ladderMarks, startingModules, neighbours, resolveLadders, type Mark, type ResolvedTrack, type Rung } from '@/lib/bookLadder'
+import { useApp } from '@/lib/context'
 import { conflictText, findConflicts } from '@/lib/classConflicts'
 import type { Planner } from './usePlanner'
 import { Check, Loader2, X } from 'lucide-react'
 
 // ─── The book ladder: + Place on Books by class ─────────────────
 // Each subject's books from easiest to hardest, with this class's books from
-// last year, the next step and the one after it (jump 2), where the classes
+// last year, the next step and the one after it (2 steps up), where the classes
 // either side are this year, and the three classes side by side. Pick any
-// number of rungs (or Other books), give each a term, and Assign them all at
-// once; picked rungs turn dark with a tick, and the pop-up stays open.
+// number of rungs (or Other books), give each a term, and Place them all at
+// once; only picked rungs are filled dark (with a tick), and the pop-up closes after saving.
 
 const sel = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink'
 const btn = 'h-8 px-3 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap'
 const btnP = 'h-8 px-3.5 rounded bg-accent text-white text-[length:calc(12.5px*var(--ts))] font-semibold hover:bg-accent-hover disabled:opacity-60 inline-flex items-center gap-1.5 whitespace-nowrap'
 const small = 'text-[length:calc(11.5px*var(--ts))]'
-const tiny = 'block text-[length:calc(10px*var(--ts))] leading-tight mt-0.5 whitespace-nowrap'
+const tiny = 'block text-[length:calc(11px*var(--ts))] leading-tight mt-0.5 whitespace-nowrap'
 const byTerm = (a: CurriculumPlacement, b: CurriculumPlacement) => TERMS.indexOf(a.term) - TERMS.indexOf(b.term)
 
 const RUNG_STYLE: Record<Mark | 'none', string> = {
   none: 'bg-surface border border-rule-2 text-ink',
   lower: 'bg-paper-2 border border-rule text-ink-3',
   last: 'bg-surface border-2 border-ink-3 text-ink',
-  next: 'bg-accent border border-accent text-white',
+  next: 'bg-surface border-2 border-accent text-ink',
   jump: 'bg-accent-light border-2 border-dashed border-accent text-ink',
 }
 
 export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear, terms, fail, onClose }: { p: Planner; ko: boolean; me: string; cls: string; grade: number; year: string; prevYear: string; terms: Term[]; fail: (e: string | null) => boolean; onClose: () => void }) {
+  const { showToast, confirmDialog } = useApp()
   const defaultTerm: Term = terms.includes('year') ? 'year' : terms[0]
   const [picks, setPicks] = useState<{ id: string; term: Term; modules: string[] }[]>([])
   const [showOthers, setShowOthers] = useState(false)
@@ -42,13 +44,34 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
 
   // Focus the dialog on open so Enter/Space does not re-press the + Place button behind it.
   useEffect(() => { dialogRef.current?.focus() }, [])
+  // Esc, the backdrop, the X and Cancel all come here: with picks made, ask before throwing them away.
+  const picksRef = useRef(picks)
+  picksRef.current = picks
+  const asking = useRef(false)
+  const requestClose = async () => {
+    const n = picksRef.current.length
+    if (!n) { onClose(); return }
+    if (asking.current) return
+    asking.current = true
+    const ok = await confirmDialog({
+      title: ko ? `고른 책 ${n}권을 버릴까요?` : `Discard ${n} picked ${n === 1 ? 'book' : 'books'}?`,
+      message: ko ? '아직 배치하지 않았습니다.' : 'They have not been placed yet.',
+      confirmLabel: ko ? '버리기' : 'Discard',
+      cancelLabel: ko ? '계속 고르기' : 'Keep picking',
+      danger: true,
+    })
+    asking.current = false
+    if (ok) onClose()
+  }
+  const closeRef = useRef(requestClose)
+  closeRef.current = requestClose
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeRef.current() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
 
-  // Everything below is derived from the planner on each render, so a reload after Assign shows at once.
+  // Everything below is derived from the planner on each render, so a reload after Place shows at once.
   const { ladders, others } = useMemo(() => resolveLadders(p.books, p.series), [p.books, p.series])
   const seriesOf = (b: CurriculumBook) => p.series.find(s => s.id === b.series_id)
   const nameOf = (b: CurriculumBook) => bookName(b, seriesOf(b))
@@ -96,18 +119,26 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
   })
   const bookNameOf = (id: string) => { const b = p.books.find(x => x.id === id); return b ? nameOf(b) : '?' }
   const isPicked = (id: string) => picks.some(x => x.id === id)
-  const toggle = (id: string) => setPicks(ps => ps.some(x => x.id === id) ? ps.filter(x => x.id !== id) : [...ps, { id, term: defaultTerm, modules: [] }])
+  // A newly picked Into Reading book starts with last year's modules for this class, else all of them.
+  const toggle = (id: string) => setPicks(ps => {
+    if (ps.some(x => x.id === id)) return ps.filter(x => x.id !== id)
+    const b = p.books.find(x => x.id === id)
+    const all = b ? modulesOf(b).map(g => g.key) : []
+    const prev = b && all.length ? last.placements.filter(x => x.book_id === b.id).flatMap(x => planModuleKeys(p.pacing.filter(r => r.placement_id === x.id), p.units)) : []
+    return [...ps, { id, term: defaultTerm, modules: startingModules(prev, all) }]
+  })
   const setTermOf = (id: string, term: Term) => setPicks(ps => ps.map(x => x.id === id ? { ...x, term } : x))
   const toggleModule = (id: string, key: string) => setPicks(ps => ps.map(x => x.id !== id ? x : { ...x, modules: x.modules.includes(key) ? x.modules.filter(k => k !== key) : [...x.modules, key] }))
   const setModules = (id: string, keys: string[]) => setPicks(ps => ps.map(x => x.id === id ? { ...x, modules: keys } : x))
   // The modules this class had of a book last year, as a hint beside the module buttons ("last year: M1–M8").
   const lastModules = (b: CurriculumBook) => last.placements.filter(x => x.book_id === b.id).map(x => planModules(p.pacing.filter(r => r.placement_id === x.id), p.units)).filter(Boolean).join(', ')
   const anyDup = chosen.some(c => c.dup)
-  // Assigns every pick in turn; the ones that saved leave the list, a failed one stays with its error shown.
+  // Places every pick in turn; when all have saved the pop-up closes with a toast, otherwise the failed ones stay with the error shown.
   const assign = async () => {
     if (!chosen.length || anyDup) return
     setSaving(true)
     const done: string[] = []
+    const total = chosen.length
     try {
       for (const c of chosen) {
         const units = c.groups.filter(g => c.modules.includes(g.key)).flatMap(g => g.units)
@@ -120,10 +151,14 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
     } finally {
       if (done.length) { setPicks(ps => ps.filter(x => !done.includes(x.id))); await p.reload() }
       setSaving(false)
+      if (done.length === total) {
+        showToast(ko ? `${gradeTag(cls)}에 ${total}권을 배치했습니다` : `Placed ${total} ${total === 1 ? 'book' : 'books'} for ${gradeTag(cls)}`)
+        onClose()
+      }
     }
   }
 
-  const markTag: Record<Mark, string> = { last: firstGrade ? (ko ? '작년 1학년' : "last yr's G1") : (ko ? '작년' : 'last yr'), next: ko ? '다음' : 'next', jump: ko ? '두 단계' : 'jump 2', lower: '' }
+  const markTag: Record<Mark, string> = { last: firstGrade ? (ko ? '작년 1학년' : "last yr's G1") : (ko ? '작년' : 'last yr'), next: ko ? '다음 단계' : 'next step', jump: ko ? '2단계 위' : '2 steps up', lower: '' }
   const rung = (r: Rung, marks: Map<string, Mark>) => {
     const mark = marks.get(r.key)
     const b = r.book
@@ -131,12 +166,12 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
     const retired = !!b && b.status === 'retired'
     const on = !!b && isPicked(b.id)
     const style = missing ? 'bg-paper-2 border border-dashed border-rule-2 text-ink-3' : on ? 'bg-ink border border-ink text-paper' : RUNG_STYLE[mark || 'none']
-    const onAccent = on || (!missing && mark === 'next')
+    const onAccent = on
     const text = b && !r.level ? b.title : /^[^\d\s]+$/.test(r.level) ? r.level : levelShort(r.level)
     const full = b ? nameOf(b) : `${r.series} ${r.level}`
     const why = missing ? (ko ? ' · 앱에 아직 없음' : ' · not in the app yet') : retired ? (ko ? ' · 사용 안 함' : ' · retired') : ''
     const tags: { t: string; c: string }[] = []
-    if (mark && mark !== 'lower') tags.push({ t: markTag[mark], c: on ? 'text-paper' : onAccent ? 'text-white' : 'text-ink-2 font-semibold' })
+    if (mark && mark !== 'lower') tags.push({ t: markTag[mark], c: on ? 'text-paper' : mark === 'next' ? 'text-accent font-semibold' : 'text-ink-2 font-semibold' })
     if (missing) tags.push({ t: ko ? '앱에 아직 없음' : 'not in the app yet', c: 'text-ink-3' })
     if (retired) tags.push({ t: ko ? '사용 안 함' : 'retired', c: 'text-ink-3' })
     if (b) {
@@ -175,20 +210,18 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
   const sw = (cls_: string) => <i className={`inline-block w-3 h-3 rounded-sm align-[-2px] mr-1 ${cls_}`} />
   return (
     <Overlay>
-      <div className="fixed inset-0 bg-black/40 z-[100] flex items-start sm:items-center justify-center p-3 sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="fixed inset-0 bg-black/40 z-[100] flex items-start sm:items-center justify-center p-3 sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) requestClose() }}>
         <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`${cls} · ${ko ? `${grade}학년` : `Grade ${grade}`}`} className="bg-surface rounded shadow-xl w-full max-w-[1100px] max-h-[calc(100vh-24px)] sm:max-h-[calc(100vh-48px)] flex flex-col outline-none">
           <div className="flex items-baseline gap-x-3 gap-y-1 flex-wrap px-5 py-4 border-b border-rule">
             <h3 className="font-display text-[length:calc(20px*var(--ts))] font-semibold text-ink">{cls} · {ko ? `${grade}학년` : `Grade ${grade}`}</h3>
             <span className="text-[length:calc(12.5px*var(--ts))] text-ink-3">{ko ? `${year} 계획` : `planning ${year}`} · {firstGrade ? (ko ? `작년 ${cls} 1학년` : `last year's ${cls} G1`) : (ko ? `${cls} ${fromGrade}학년에서 올라옴` : `moves up from ${cls} G${fromGrade}`)}</span>
-            <button onClick={onClose} aria-label={ko ? '닫기' : 'Close'} className="ml-auto self-center p-1.5 rounded text-ink-3 hover:text-ink hover:bg-paper-2"><X size={16} /></button>
+            <button onClick={requestClose} aria-label={ko ? '닫기' : 'Close'} className="ml-auto self-center p-1.5 rounded text-ink-3 hover:text-ink hover:bg-paper-2"><X size={16} /></button>
           </div>
 
           <div className="overflow-y-auto min-h-[200px]">
-            <div className={`${small} text-ink-3 flex gap-x-4 gap-y-1 flex-wrap px-5 pt-3`}>
-              {!firstGrade && <span>{sw('bg-paper-2 border border-rule')}{ko ? '이전 단계' : 'lower'}</span>}
+            <div className={`${small} text-ink-3 flex gap-x-4 gap-y-1 flex-wrap px-5 py-2 sticky top-0 z-10 bg-surface border-b border-rule`}>
               <span>{sw('border-2 border-ink-3')}{firstGrade ? (ko ? '작년 1학년' : "last year's G1") : (ko ? '작년' : 'last year')}</span>
-              {!firstGrade && <span>{sw('bg-accent')}{ko ? '다음' : 'next'}</span>}
-              {!firstGrade && <span>{sw('bg-accent-light border-2 border-dashed border-accent')}{ko ? '두 단계' : 'jump 2'}</span>}
+              {!firstGrade && <span>{sw('border-2 border-accent')}{ko ? '다음 단계' : 'next step'}</span>}
               <span>{sw('bg-ink')}{ko ? '선택함' : 'picked'}</span>
               {sides.length > 0 && <span className="text-info">{sides.map(gradeTag).join(' / ')} {ko ? '= 올해 양옆 반의 위치' : '= where the classes either side are this year'}</span>}
             </div>
@@ -279,8 +312,9 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
               <span className="text-[length:calc(12.5px*var(--ts))] text-ink-3 min-w-0">{chosen.length ? (ko ? `${chosen.length}권 선택함` : `${chosen.length} ${chosen.length === 1 ? 'book' : 'books'} picked`) : (ko ? '사다리에서 책을 하나 이상 고르세요' : 'Pick one or more books on the ladders')}</span>
               {chosen.length > 1 && <button onClick={() => setPicks([])} className={`${small} text-ink-3 hover:text-ink underline`}>{ko ? '모두 빼기' : 'Clear'}</button>}
               <span className="flex-1" />
+              <button onClick={requestClose} className={btn}>{ko ? '취소' : 'Cancel'}</button>
               <button onClick={() => setShowOthers(v => !v)} className={`${btn} ${showOthers ? 'bg-paper-2 text-ink' : ''}`}>{ko ? '다른 책…' : 'Other books…'}</button>
-              <button onClick={assign} disabled={!chosen.length || saving || anyDup} className={btnP}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{ko ? (chosen.length > 1 ? `${chosen.length}권 배치` : '배치') : chosen.length > 1 ? `Assign ${chosen.length}` : 'Assign'}</button>
+              <button onClick={assign} disabled={!chosen.length || saving || anyDup} className={btnP}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{ko ? (chosen.length > 0 ? `${chosen.length}권 배치` : '배치') : chosen.length > 0 ? `Place ${chosen.length} ${chosen.length === 1 ? 'book' : 'books'}` : 'Place'}</button>
             </div>
           </div>
         </div>

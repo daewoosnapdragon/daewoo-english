@@ -166,3 +166,12 @@ export function compareLevels(seriesName: string, a: string, b: string): number 
   if (ib >= 0) return 1
   return a.localeCompare(b, undefined, { numeric: true })
 }
+
+/**
+ * The modules a newly picked anthology (Into Reading) book starts with: the ones this class had last
+ * year when they are known (and still exist in the book), otherwise every module. The teacher can change them.
+ */
+export function startingModules(lastYear: string[], all: string[]): string[] {
+  const kept = all.filter(k => lastYear.includes(k))
+  return kept.length ? kept : [...all]
+}
