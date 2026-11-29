@@ -4,7 +4,7 @@ const calls: { table: string; op: string; arg?: unknown }[] = []
 const unitRow = { id: 'u-new', book_id: 'b-new', sort_order: 1, title: 'Space', default_weeks: 1 }
 
 // A chainable stand-in: every method returns the chain, awaiting it resolves, .single() resolves too.
-const chain = (table: string, op: string, arg: unknown) => {
+const chain = (table: string, op: string, arg?: unknown) => {
   calls.push({ table, op, arg })
   const result = { data: table === 'curriculum_units' && op === 'select' ? [unitRow] : null, error: null }
   const c: Record<string, unknown> = {}
