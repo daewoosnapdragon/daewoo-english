@@ -85,3 +85,17 @@ export function stretchModule(weeks: number[], from: number, to: number, delta: 
   spreadEvenly(total, to - from + 1).forEach((w, i) => { out[from + i] = w })
   return out
 }
+
+/** A subject line's books as drawn: in follow-on order (term start, then when assigned), each starts at its term or where the book before it is drawn to end; a re-anchored book is drawn by anchoredWeeks from there, and its drawn end is where the next book follows on. */
+export function drawLine(line: { id: string; base: number; created_at: string; weeks: number[]; reviews: number[]; anchor?: { index: number; start: number } }[]): Map<string, { start: number; weeks: number[]; reviews: number[] }> {
+  const sorted = [...line].sort((a, b) => a.base - b.base || a.created_at.localeCompare(b.created_at))
+  const out = new Map<string, { start: number; weeks: number[]; reviews: number[] }>()
+  let end = 0
+  for (const b of sorted) {
+    const from = Math.max(b.base, end)
+    const d = b.anchor ? anchoredWeeks(from, b.weeks, b.reviews, b.anchor.index, b.anchor.start) : { start: from, weeks: b.weeks.slice(), reviews: b.weeks.map((_, i) => b.reviews[i] || 0) }
+    out.set(b.id, d)
+    end = d.start + d.weeks.reduce((x, y) => x + y, 0) + d.reviews.reduce((x, y) => x + y, 0)
+  }
+  return out
+}

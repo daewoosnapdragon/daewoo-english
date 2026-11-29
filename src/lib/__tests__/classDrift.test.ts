@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { anchoredWeeks, findAnchors, stretchModule, weekLabels, type ClassTap } from '../classDrift'
+import { anchoredWeeks, drawLine, findAnchors, stretchModule, weekLabels, type ClassTap } from '../classDrift'
 import type { CurriculumPacing, CurriculumPlacement } from '../curriculumPacing'
 
 const pl = (id: string, grade: number): CurriculumPlacement => ({ id, book_id: 'b', english_class: 'Daisy', grade, academic_year: '2026', term: 'year', is_master: true, created_by: null, created_at: '', updated_at: '' })
@@ -86,4 +86,32 @@ describe('weekLabels', () => {
 describe('stretchModule', () => {
   it('shares the new module total in halves', () => expect(stretchModule([1, 1, 1, 2], 0, 2, 1)).toEqual([1, 1.5, 1.5, 2]))
   it('clamps to one week', () => expect(stretchModule([1, 1, 1, 2], 0, 2, -9)).toEqual([0.5, 0.5, 0.5, 2]))
+})
+
+describe('drawLine', () => {
+  const bk = (id: string, base: number, weeks: number[], extra: Partial<{ created_at: string; reviews: number[]; anchor: { index: number; start: number } }> = {}) => ({ id, base, created_at: extra.created_at || id, weeks, reviews: extra.reviews || [], anchor: extra.anchor })
+  it('follows on as before when nothing is anchored', () => {
+    const m = drawLine([bk('b', 0, [1, 1]), bk('a', 0, [2, 2], { reviews: [0, 1] })])
+    expect(m.get('a')).toEqual({ start: 0, weeks: [2, 2], reviews: [0, 1] })
+    expect(m.get('b')?.start).toBe(5)
+  })
+  it('a book starts at its term when the one before ends earlier', () => {
+    const m = drawLine([bk('a', 0, [2]), bk('b', 10, [1])])
+    expect(m.get('b')?.start).toBe(10)
+  })
+  it('a re-anchored book that is behind pushes the next book later', () => {
+    // a: units 2,2,2 from 0; the class reached unit 3 only at week 6 (planned 4): unit 2 stretches, a ends at 8.
+    const m = drawLine([bk('a', 0, [2, 2, 2], { anchor: { index: 2, start: 6 } }), bk('b', 0, [3])])
+    expect(m.get('a')).toEqual({ start: 0, weeks: [2, 4, 2], reviews: [0, 0, 0] })
+    expect(m.get('b')?.start).toBe(8)
+  })
+  it('a re-anchored book that is ahead pulls the next book earlier', () => {
+    const m = drawLine([bk('a', 0, [2, 2, 2], { anchor: { index: 2, start: 3 } }), bk('b', 0, [3])])
+    expect(m.get('a')?.weeks).toEqual([2, 1, 2])
+    expect(m.get('b')?.start).toBe(5)
+  })
+  it('an anchor before a following book’s start moves its start there', () => {
+    const m = drawLine([bk('a', 0, [4]), bk('b', 0, [2, 2], { anchor: { index: 1, start: 2 } })])
+    expect(m.get('b')).toEqual({ start: 2, weeks: [0, 2], reviews: [0, 0] })
+  })
 })

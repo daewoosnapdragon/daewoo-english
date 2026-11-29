@@ -8,6 +8,7 @@ import { dropPacingMany, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { moduleGroups } from '@/lib/yearPlan'
 import { unitBank } from '@/lib/planLinks'
 import { standardInfo, standardTitle } from '@/lib/standardText'
+import type { Anchor } from '@/lib/classDrift'
 import type { Planner } from './usePlanner'
 import { ExternalLink, Trash2, X } from 'lucide-react'
 
@@ -25,6 +26,12 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   onClose: () => void; fail: (e: string | null) => boolean
   /** Teaching weeks between the term's start and where this book starts (a book that follows another). */
   weekOffset?: number
+  /** Where the class is in this book (from Lesson Plans or a tap), when it is drawn this year. */
+  anchor?: Anchor
+  /** The taps table is not there yet: We're on this now shows the database-update note. */
+  tapsMissing?: boolean
+  /** Read the taps again after one is set or cleared. */
+  onTapsChanged?: () => void
 }) {
   const { sp } = useApp()
   const [busy, setBusy] = useState(false)
