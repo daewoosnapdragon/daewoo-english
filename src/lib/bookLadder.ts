@@ -175,3 +175,29 @@ export function startingModules(lastYear: string[], all: string[]): string[] {
   const kept = all.filter(k => lastYear.includes(k))
   return kept.length ? kept : [...all]
 }
+
+/**
+ * A book's place on its subject's ladder, for ordering the books one class has on a line: Science of Reading
+ * 2, 3, 4… rather than the order they were placed in. Books off the ladders (a teacher's own) come last.
+ */
+export function ladderRank(seriesName: string | null | undefined, level: string | null | undefined): number {
+  let at = 0
+  for (const l of LADDERS) for (const t of l.tracks) for (const g of t.groups) {
+    if (norm(g.series) === norm(seriesName || '')) {
+      if (g.levels === 'all') return at + Math.min(99, parseInt(level || '', 10) || 0)
+      const i = g.levels.map(norm).indexOf(norm(level || ''))
+      return i >= 0 ? at + i : at + 99
+    }
+    at += 100
+  }
+  return 1_000_000
+}
+
+/** The key books on one line sort by after their term: ladder place, then when they were placed. */
+export const lineOrderKey = (rank: number, createdAt: string) => `${String(rank).padStart(8, '0')}|${createdAt}`
+
+/** ladderRank for a class's placement, looked up through its book and series. */
+export function placementRank(pl: { book_id: string }, books: { id: string; series_id: string; level_number: string }[], series: { id: string; name: string }[]): number {
+  const b = books.find(x => x.id === pl.book_id)
+  return ladderRank(b ? series.find(s => s.id === b.series_id)?.name : '', b?.level_number)
+}

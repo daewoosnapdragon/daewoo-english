@@ -8,6 +8,7 @@ import type { CurriculumBook, CurriculumSeries, Strand } from '@/lib/curriculumC
 import { addDays, curriculumStart, holidayWeeks, masterRows, reviewOf, viewShift, viewWeeks, type CurriculumPlacement, type HolidayCounts, type Week, type YearWeeks } from '@/lib/curriculumPacing'
 import { drawLine, findAnchors, type Anchor, type ClassTap } from '@/lib/classDrift'
 import { fetchTaps } from '@/lib/classDriftData'
+import { lineOrderKey, placementRank } from '@/lib/bookLadder'
 import { fetchLinked } from '@/lib/lessonSyncData'
 import type { LinkedDay } from '@/lib/lessonSync'
 import { fillYearWeeks, teachingAtColumn } from '@/lib/yearPlan'
@@ -124,7 +125,7 @@ export function useClassDrift(p: Planner, cls: string, year: string, opts?: { dr
   /** Each book on a line as drawn: re-anchored where the class has moved. A dragged book is drawn from its draft, so the books after it move live. */
   const drawnOn = (grade: number, strand: Strand): Map<string, Drawn> => drawLine(lineOf(grade, strand).map(pl => {
     const an = anchorOf(pl)
-    return { id: pl.id, base: termBase(pl), created_at: pl.created_at, weeks: weeksOf(pl.id), reviews: rowsOf(pl.id).map(reviewOf), anchor: an ? { index: an.index, start: an.start } : undefined }
+    return { id: pl.id, base: termBase(pl), created_at: lineOrderKey(placementRank(pl, p.books, p.series), pl.created_at), weeks: weeksOf(pl.id), reviews: rowsOf(pl.id).map(reviewOf), anchor: an ? { index: an.index, start: an.start } : undefined }
   }))
   const drawnOf = (pl: CurriculumPlacement): Drawn => drawnOn(pl.grade, strandOf(pl)).get(pl.id) ?? { start: termBase(pl), weeks: weeksOf(pl.id), reviews: rowsOf(pl.id).map(reviewOf) }
 

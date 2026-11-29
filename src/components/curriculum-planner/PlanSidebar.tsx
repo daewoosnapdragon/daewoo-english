@@ -11,6 +11,7 @@ import { useApp } from '@/lib/context'
 import type { Planner } from './usePlanner'
 import OwnUnitForm, { type OwnUnitDraft } from './OwnUnitForm'
 import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react'
+import { placementRank } from '@/lib/bookLadder'
 
 // ─── Class plans: the sidebar ────────────────────────────────────
 // The books assigned to this class for the picked grade, each folding to its
@@ -67,7 +68,8 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     if (target && (target.cls !== cls || target.year !== year)) { setAdding(null); setTarget(null); setDraft(d => ({ title: '', kind: d.kind, term: d.term, parts: '' })) }
   }, [cls, year, target])
 
-  const pls = useMemo(() => p.placements.filter(x => x.english_class === cls && x.grade === grade && x.academic_year === year && x.is_master), [p.placements, cls, grade, year])
+  const pls = useMemo(() => p.placements.filter(x => x.english_class === cls && x.grade === grade && x.academic_year === year && x.is_master)
+    .sort((a, b) => placementRank(a, p.books, p.series) - placementRank(b, p.books, p.series) || a.created_at.localeCompare(b.created_at)), [p.placements, p.books, p.series, cls, grade, year])
   const placedBy = (plId: string) => new Set(masterRows(p.pacing, plId).map(r => r.unit_id))
   const unitsOf = (bookId: string) => p.units.filter(u => u.book_id === bookId).sort((a, b) => a.sort_order - b.sort_order)
 

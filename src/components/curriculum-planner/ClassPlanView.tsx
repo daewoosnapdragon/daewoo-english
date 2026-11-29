@@ -17,6 +17,7 @@ import { useClassDrift, type Hol } from './useClassDrift'
 import UnitPanel from './UnitPanel'
 import PlanSidebar, { SIDEBAR_GRADE_KEY } from './PlanSidebar'
 import { Columns3, Loader2, RotateCcw, Trash2 } from 'lucide-react'
+import { lineOrderKey, placementRank } from '@/lib/bookLadder'
 
 // ─── Class plans: the one pacing screen ──────────────────────────────────
 // One class at a time (the class pills, or the ← → keys), every grade a section
@@ -264,6 +265,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const termBase = (pl: CurriculumPlacement) => viewShift(pl.term, 'year', yw, hol[pl.grade].hc)
 
   // ─── Follow-on: books on one subject line run one after another ───
+  /** Books on one line after their term: by the ladder (Science of Reading 2, 3, 4…), then when placed. */
+  const orderKey = (pl: CurriculumPlacement) => lineOrderKey(placementRank(pl, p.books, p.series), pl.created_at)
   const lineOf = (grade: number, strand: Strand) => mine.filter(x => x.grade === grade && strandOf(x) === strand)
   /** Where each book on a line starts, in year teaching weeks. */
   const startsOn = (grade: number, strand: Strand) => new Map(Array.from(drawnOn(grade, strand), ([id, d]) => [id, d.start] as const))
@@ -503,7 +506,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   /** A line's books in the order they run. */
   /** A line of only the teacher's own books (strand other): its heading is "My units", not "Other". */
   const ownLine = (r: Row) => r.strand === 'other' && plsOf(r).every(pl => isOwnSeries(seriesOf(bookOf(pl))?.name))
-  const plsOf = (r: Row) => { const st = startsOn(r.grade, r.strand); return lineOf(r.grade, r.strand).sort((a, b) => (st.get(a.id) ?? 0) - (st.get(b.id) ?? 0) || a.created_at.localeCompare(b.created_at)) }
+  const plsOf = (r: Row) => { const st = startsOn(r.grade, r.strand); return lineOf(r.grade, r.strand).sort((a, b) => (st.get(a.id) ?? 0) - (st.get(b.id) ?? 0) || orderKey(a).localeCompare(orderKey(b))) }
   const hasAim = (r: Row) => lineOf(r.grade, r.strand).some(pl => !!pl.aim_date)
 
   // ─── Rows: each grade's subjects that have a book this year ───
@@ -712,7 +715,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     return pls.flatMap(pl => othersOnBook(p.placements, pl).map(o => {
       const line = p.placements.filter(x => x.is_master && x.english_class === o.english_class && x.grade === o.grade && x.academic_year === o.academic_year && strandOf(x) === strandOf(o))
       const rowsO = (x: CurriculumPlacement) => masterRows(p.pacing, x.id)
-      const st = followOnStarts(line.map(x => ({ id: x.id, term: x.term, created_at: x.created_at, span: totalWeeks(rowsO(x)) })), yw, hol[o.grade].hc)
+      const st = followOnStarts(line.map(x => ({ id: x.id, term: x.term, created_at: orderKey(x), span: totalWeeks(rowsO(x)) })), yw, hol[o.grade].hc)
       return { pl, o, shift: st.get(o.id) ?? 0, total: totalWeeks(rowsO(o)), multi: pls.length > 1 }
     }))
   }
@@ -792,20 +795,26 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const names = (r: Row) => {
     const pls = plsOf(r), starts = startsOn(r.grade, r.strand)
     const aims = pls.map(pl => { const a = aimOf(pl, starts.get(pl.id) ?? 0, spanOf(pl)); return a ? { pl, after: a.after } : null }).filter((x): x is { pl: CurriculumPlacement; after: number } => !!x)
+    // Three or more books on a line (Science of Reading levels 2–7): small chips that wrap, the series named once above them.
+    const many = pls.length > 2
+    const sameSeries = many && pls.every(pl => bookOf(pl)?.series_id === bookOf(pls[0])?.series_id)
+    const sameTerm = pls.every(pl => pl.term === pls[0].term)
+    const chipText = (pl: CurriculumPlacement) => sameSeries ? ((bookOf(pl)?.level_number || '').trim() || shortOf(pl)) : shortOf(pl)
     return (
       <div className="flex flex-col justify-center gap-0.5 min-w-0 w-full">
-        <div className="flex items-center gap-1.5 min-w-0 w-full">
+        {sameSeries && <span className="truncate px-0.5 text-[length:calc(12px*var(--ts))] font-medium text-ink leading-tight" title={seriesOf(bookOf(pls[0]))?.name}>{seriesOf(bookOf(pls[0]))?.name}{sameTerm && pls[0].term !== 'year' ? ` · ${TERM_TAG[pls[0].term]}` : ''}</span>}
+        <div className={`flex items-center min-w-0 w-full ${many ? 'flex-wrap gap-1' : 'gap-1.5'}`}>
           {pls.map(pl => {
             const tone = bookTone(seriesOf(bookOf(pl))?.color), on = bookPop?.plId === pl.id
             const inner = <>
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: tone.alt, boxShadow: `inset 0 0 0 1px ${tone.text}` }} />
-              <span className="min-w-0 flex-1 line-clamp-2 break-words text-[length:calc(12.5px*var(--ts))] font-medium text-ink leading-tight">{pls.length > 1 ? shortOf(pl) : labelOf(pl)}</span>
-              {(pls.length > 1 || pl.term !== 'year') && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
+              <span className={`min-w-0 ${many ? '' : 'flex-1 line-clamp-2'} break-words text-[length:calc(12.5px*var(--ts))] font-medium text-ink leading-tight tabular-nums`}>{many ? chipText(pl) : pls.length > 1 ? shortOf(pl) : labelOf(pl)}</span>
+              {(many ? !sameTerm : (pls.length > 1 || pl.term !== 'year')) && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
             </>
             return canEdit
               ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${ko ? TERM_LABEL[pl.term].ko : TERM_LABEL[pl.term].en}: ${ko ? '눌러서 길이를 되돌리거나 계획에서 빼기' : 'click to reset its lengths or take it off the plan'}`}
-                  className={`min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
-              : <div key={pl.id} title={labelOf(pl)} className="min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5">{inner}</div>
+                  className={`${many ? 'shrink-0' : 'min-w-0 flex-1'} flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
+              : <div key={pl.id} title={labelOf(pl)} className={`${many ? 'shrink-0' : 'min-w-0 flex-1'} flex items-center gap-1.5 min-h-7 py-0.5 px-1.5`}>{inner}</div>
           })}
         </div>
         {aims.length > 0 && (

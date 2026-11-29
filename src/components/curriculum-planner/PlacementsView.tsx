@@ -16,6 +16,7 @@ import { needsUpdate, partNeedsUpdate } from '@/lib/dbUpdate'
 import { canSeeAdminJobs } from '@/lib/adminAuth'
 import { approvalState, approveClass, approveClasses, cappedLines, classSnapshot, fetchApprovals, snapshotDiff, splitToApprove, unapproveClass, type ClassApproval } from '@/lib/classApproval'
 import { classFlags, conflictText, findConflicts, flagLines } from '@/lib/classConflicts'
+import { placementRank } from '@/lib/bookLadder'
 
 // ─── Books by class: every class's books at a glance (everyone edits) ────────────────
 // One grid for the year: a row per level, a column per grade, each book as a
@@ -274,7 +275,7 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
             )}
             {GRADES.map((grade, gi) => {
               const key = rowKey(cls, grade)
-              const mine = row.filter(x => x.grade === grade).sort((a, b) => TERMS.indexOf(a.term) - TERMS.indexOf(b.term))
+              const mine = row.filter(x => x.grade === grade).sort((a, b) => TERMS.indexOf(a.term) - TERMS.indexOf(b.term) || placementRank(a, p.books, p.series) - placementRank(b, p.books, p.series) || a.created_at.localeCompare(b.created_at))
               const active = activeKey === key
               const cell = `border-l border-rule px-1.5 ${active ? 'bg-paper-2' : ''}`
               return (

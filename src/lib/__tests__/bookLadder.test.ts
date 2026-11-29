@@ -246,3 +246,14 @@ describe('startingModules', () => {
     expect(startingModules(['M9'], ['M1', 'M2'])).toEqual(['M1', 'M2'])
   })
 })
+
+describe('ladderRank', () => {
+  it('orders a series by its ladder, other series by the ladder order, own books last', async () => {
+    const { ladderRank } = await import('@/lib/bookLadder')
+    const sor = ['6', '4', '2', '7', '3', '5'].sort((a, b) => ladderRank('Science of Reading', a) - ladderRank('Science of Reading', b))
+    expect(sor).toEqual(['2', '3', '4', '5', '6', '7'])
+    expect(ladderRank('Super Phonics', '5')).toBeLessThan(ladderRank('Science of Reading', '1'))
+    expect(ladderRank('Easy Reading', '3 Plus')).toBeLessThan(ladderRank('Rich Reading', 'Basic 1'))
+    expect(ladderRank('Other', '')).toBeGreaterThan(ladderRank('Novel study', ''))
+  })
+})
