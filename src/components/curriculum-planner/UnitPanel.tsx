@@ -3,9 +3,11 @@
 import { useState } from 'react'
 import { useApp } from '@/lib/context'
 import { bookName, splitUnitTitle } from '@/lib/curriculumCore'
-import { layoutPacing, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
+import { layoutPacing, mondayOf, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
 import { dropPacingMany, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { moduleGroups } from '@/lib/yearPlan'
+import { setTap, clearTap } from '@/lib/classDriftData'
+import { partNeedsUpdate } from '@/lib/dbUpdate'
 import { unitBank } from '@/lib/planLinks'
 import { standardInfo, standardTitle } from '@/lib/standardText'
 import type { Anchor } from '@/lib/classDrift'
@@ -21,7 +23,7 @@ const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n
 const head = 'text-[length:calc(12px*var(--ts))] font-semibold text-ink-2 mb-1'
 const body = 'text-[length:calc(12.5px*var(--ts))] text-ink-2'
 
-export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose, fail, weekOffset = 0 }: {
+export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose, fail, weekOffset = 0, anchor, tapsMissing, onTapsChanged }: {
   p: Planner; pl: CurriculumPlacement; rows: CurriculumPacing[]; from: number; to: number; canEdit: boolean; ko: boolean
   onClose: () => void; fail: (e: string | null) => boolean
   /** Teaching weeks between the term's start and where this book starts (a book that follows another). */
@@ -33,7 +35,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   /** Read the taps again after one is set or cleared. */
   onTapsChanged?: () => void
 }) {
-  const { sp } = useApp()
+  const { sp, currentTeacher } = useApp()
   const [busy, setBusy] = useState(false)
   const mine = rows.slice(from, to + 1)
   const first = mine[0], last = mine[mine.length - 1]
@@ -58,6 +60,43 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   }
   const dropBtn = (ids: string[], what: string, text: string) => (
     <button disabled={busy} onClick={() => drop(ids, what)} className="inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline disabled:opacity-40"><Trash2 size={12} />{text}</button>
+  )
+  // Where the class is: a tap from this panel's unit (a module's first story), and the note when the anchor is here.
+  const tapUnitId = first.unit_id
+  const anchorHere = !!anchor && mine.some(r => r.unit_id === anchor.unitId)
+  const fmtDay = (iso: string) => {
+    const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
+    return ko ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}`
+  }
+  const tapNow = async () => {
+    if (busy || !currentTeacher) return
+    setBusy(true)
+    const t0 = new Date()
+    const today = `${t0.getFullYear()}-${String(t0.getMonth() + 1).padStart(2, '0')}-${String(t0.getDate()).padStart(2, '0')}`
+    if (!fail(await setTap(pl.id, tapUnitId, mondayOf(today), { id: currentTeacher.id, name: currentTeacher.name }, label))) onTapsChanged?.()
+    setBusy(false)
+  }
+  const tapClear = async () => {
+    if (busy) return
+    setBusy(true)
+    if (!fail(await clearTap(pl.id, label))) onTapsChanged?.()
+    setBusy(false)
+  }
+  const tapArea = (anchorHere || canEdit) && (
+    <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
+      {canEdit && !tapsMissing && !(anchorHere && anchor?.source === 'tap' && anchor.unitId === tapUnitId) && (
+        <button disabled={busy} onClick={tapNow} className="h-7 px-2.5 rounded border border-rule-2 text-ink-2 hover:text-ink text-[length:calc(12px*var(--ts))] disabled:opacity-40">{ko ? '지금 이 단원' : 'We’re on this now'}</button>
+      )}
+      {canEdit && tapsMissing && <span className={`${body} text-ink-3`}>{partNeedsUpdate({ en: 'Marking where the class is', ko: '진도 표시' }, { en: 'class plan anchors', ko: '진도 표시' }, ko)}</span>}
+      {anchorHere && anchor && (
+        <span className={`${body} text-ink-3`}>
+          {anchor.source === 'plans'
+            ? (ko ? `학습 계획에서 · ${fmtDay(anchor.monday)} 주` : `From Lesson Plans · week of ${fmtDay(anchor.monday)}`)
+            : (ko ? `${anchor.setByName || ''} 표시 · ${fmtDay(anchor.setAt || anchor.monday)}` : `Set by ${anchor.setByName || '?'} · ${fmtDay(anchor.setAt || anchor.monday)}`)}
+          {anchor.source === 'tap' && canEdit && !tapsMissing && <> · <button disabled={busy} onClick={tapClear} className="text-accent hover:underline disabled:opacity-40">{ko ? '지우기' : 'Clear'}</button></>}
+        </span>
+      )}
+    </div>
   )
   const frame = (children: React.ReactNode) => <section aria-label={ko ? '단원 자세히' : 'Unit details'} className="border border-rule rounded bg-surface p-4 m-2">{children}</section>
 
@@ -99,6 +138,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
           )
         })}
       </ul>
+      {tapArea && <div className="mt-3">{tapArea}</div>}
       {canEdit && <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">{reviewRow(ko ? '모듈' : 'module')}<span className="flex-1" />{dropBtn(mine.map(r => r.id), 'a module taken off', ko ? '모듈 전체를 계획에서 빼기' : 'Take the whole module off the plan')}</div>}
     </>)
   }
@@ -147,6 +187,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
     {files.length > 0 && (
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">{files.map(f => <li key={f.id}><a href={f.url} target="_blank" rel="noreferrer" className="text-[length:calc(12.5px*var(--ts))] text-accent inline-flex items-center gap-1 hover:underline"><ExternalLink size={11} />{f.name || 'File'}</a></li>)}</ul>
     )}
+    {tapArea && <div className="mt-3">{tapArea}</div>}
     {canEdit && (
       <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">
         {reviewRow(ko ? '단원' : 'unit')}
