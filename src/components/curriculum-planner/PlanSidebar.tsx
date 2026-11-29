@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { GRADES } from '@/types'
-import { bookName, bookTone, colorHex, splitUnitTitle, type CurriculumUnit } from '@/lib/curriculumCore'
+import { bookName, bookTone, colorHex, shownBookName, splitUnitTitle, type CurriculumUnit } from '@/lib/curriculumCore'
 import { TERM_LABEL, groupByModule, masterRows, sectionKey, type Term } from '@/lib/curriculumPacing'
 import { moduleGroups } from '@/lib/yearPlan'
 import { hasSections } from '@/lib/classPlan'
-import { addOwnBook, dropPacingMany, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
+import { MY_UNITS, addOwnBook, deleteOwnUnit, dropPacingMany, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
 import { useApp } from '@/lib/context'
 import type { Planner } from './usePlanner'
-import { ChevronDown, ChevronRight, Loader2, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react'
 
 // ─── Class plans: the sidebar ────────────────────────────────────
 // The books assigned to this class for the picked grade, each folding to its
@@ -20,7 +20,8 @@ import { ChevronDown, ChevronRight, Loader2, Plus } from 'lucide-react'
 // section; modules start folded except the one the class is in (else the first
 // with units not on the plan). The Add / Take off button shows only once
 // something is ticked or unticked. "+ Add a book" makes a book of the teacher's
-// own (a novel, a workbook) with its parts and assigns it to this class.
+// own (a novel, a workbook) with its parts and assigns it to this class. A unit
+// of the class's My units book has a delete button (it asks first).
 
 export const SIDEBAR_GRADE_KEY = 'classplan-sidebar-grade'
 const TERM_TAG: Record<Term, { en: string; ko: string }> = { spring: { en: 'Spring', ko: '봄' }, fall: { en: 'Fall', ko: '가을' }, year: { en: 'Year', ko: '한 해' } }
@@ -31,7 +32,8 @@ const field = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:cal
 interface Props { p: Planner; cls: string; year: string; grade: number; onGrade: (g: number) => void; canEdit: boolean; ko: boolean; me: string; fail: (e: string | null) => boolean; anchors?: Map<string, { unitId: string }> }
 
 export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko, me, fail, anchors }: Props) {
-  const isAdmin = useApp().currentTeacher?.role === 'admin'
+  const { currentTeacher, confirmDialog } = useApp()
+  const isAdmin = currentTeacher?.role === 'admin'
   const [ticked, setTicked] = useState<Set<string>>(new Set())    // units not on the plan, ticked to add
   const [untick, setUntick] = useState<Set<string>>(new Set())    // units on the plan, unticked to take off
   const [closed, setClosed] = useState<Set<string>>(new Set())   // placements folded; open by default
@@ -106,13 +108,40 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     } finally { setBusy(false) }
   }
 
-  const unitRow = (u: CurriculumUnit, placed: boolean, indent: boolean) => {
+  // One of the teacher's own units: asked, then deleted (its plan rows go; lesson plans already written keep their words).
+  const removeOwn = async (u: CurriculumUnit, plId: string) => {
+    if (busy) return
+    const name = splitUnitTitle(u.title).name || u.title
+    const ok = await confirmDialog({
+      title: ko ? `"${name}"을(를) 삭제할까요?` : `Delete "${name}"?`,
+      message: ko ? '학급 계획과 이 목록에서 빠집니다. 이미 쓴 수업 계획의 글은 그대로입니다.' : 'It comes off the class plan and this list. Lessons you have already written keep their words.',
+      confirmLabel: ko ? '삭제' : 'Delete',
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      if (fail(await deleteOwnUnit(u.id, plId, p, `${name} · ${cls} G${grade}`))) return
+      setTicked(t => { const n = new Set(t); n.delete(u.id); return n }); setUntick(t => { const n = new Set(t); n.delete(u.id); return n })
+      await p.reload()
+    } finally { setBusy(false) }
+  }
+
+  const unitRow = (u: CurriculumUnit, placed: boolean, indent: boolean, ownPl?: string) => {
     const t = splitUnitTitle(u.title)
+    const name = t.name || u.title
     return (
-      <label key={u.id} className={`flex items-center gap-2 px-2 py-1 ${indent ? 'pl-6' : ''} ${!canEdit ? 'opacity-50' : 'cursor-pointer hover:bg-paper'}`} title={placed ? (untick.has(u.id) ? (ko ? '저장하면 계획에서 빠집니다' : 'Comes off the plan when you save') : (ko ? '계획에 있습니다 · 체크를 풀면 뺍니다' : 'On the plan · untick to take it off')) : u.title}>
+      <label key={u.id} className={`group flex items-center gap-2 px-2 py-1 ${indent ? 'pl-6' : ''} ${!canEdit ? 'opacity-50' : 'cursor-pointer hover:bg-paper'}`} title={placed ? (untick.has(u.id) ? (ko ? '저장하면 계획에서 빠집니다' : 'Comes off the plan when you save') : (ko ? '계획에 있습니다 · 체크를 풀면 뺍니다' : 'On the plan · untick to take it off')) : u.title}>
         <input type="checkbox" checked={isOn(u.id, placed)} disabled={!canEdit} onChange={() => toggle(u.id, placed)} />
         {t.badge.length <= 8 && t.badge ? <span className="text-[length:calc(10.5px*var(--ts))] font-mono tabular-nums text-ink-3 whitespace-nowrap w-[5.2em] shrink-0">{t.badge}</span> : null}
-        <span className={`text-[length:calc(12px*var(--ts))] truncate ${placed && untick.has(u.id) ? 'line-through text-ink-3' : placed ? 'text-ink font-medium' : 'text-ink'}`}>{t.name}</span>
+        <span className={`text-[length:calc(12px*var(--ts))] truncate ${ownPl && canEdit ? 'min-w-0 flex-1' : ''} ${placed && untick.has(u.id) ? 'line-through text-ink-3' : placed ? 'text-ink font-medium' : 'text-ink'}`}>{t.name}</span>
+        {ownPl && canEdit && (
+          <button type="button" aria-label={ko ? `${name} 삭제` : `Delete ${name}`} title={ko ? `${name} 삭제` : `Delete ${name}`} disabled={busy}
+            onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
+            onClick={e => { e.preventDefault(); e.stopPropagation(); void removeOwn(u, ownPl) }}
+            className="shrink-0 p-0.5 rounded text-ink-3 hover:text-ink hover:bg-paper-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:cursor-wait">
+            <Trash2 size={12} aria-hidden />
+          </button>
+        )}
       </label>
     )
   }
@@ -137,6 +166,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
           const us = unitsOf(b.id), have = placedBy(pl.id)
           const open = !closed.has(pl.id)
           const isAnth = se?.kind === 'anthology'
+          const ownPl = b.title === MY_UNITS ? pl.id : undefined
           // By module (an anthology) or by section (a book whose units come in sections); else a plain list.
           const grouped = isAnth || hasSections(us.map(u => sectionKey(u.title)))
           const groups = grouped ? groupByModule(us) : []
@@ -151,7 +181,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
             <div key={pl.id} className="border-b border-rule last:border-b-0" style={{ borderLeft: `4px solid ${colorHex(se?.color || 'slate')}` }}>
               <button onClick={() => fold(pl.id)} aria-expanded={open} className="w-full flex items-center gap-1.5 px-2 py-1.5 text-left hover:bg-paper">
                 {open ? <ChevronDown size={13} className="text-ink-3 shrink-0" /> : <ChevronRight size={13} className="text-ink-3 shrink-0" />}
-                <span className="min-w-0 flex-1 truncate text-[length:calc(12.5px*var(--ts))] font-medium text-ink" title={bookName(b, se)}>{bookName(b, se)}</span>
+                <span className="min-w-0 flex-1 truncate text-[length:calc(12.5px*var(--ts))] font-medium text-ink" title={shownBookName(b, se)}>{shownBookName(b, se)}</span>
                 <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2" style={{ color: tone.text }}>{ko ? TERM_TAG[pl.term].ko : TERM_TAG[pl.term].en}</span>
               </button>
               {open && (us.length === 0
@@ -171,11 +201,11 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
                             <span className="shrink-0 text-[length:calc(11px*var(--ts))] text-ink-3 tabular-nums">{g.units.filter(u => have.has(u.id)).length}/{g.units.length}</span>
                           </button>
                         </div>
-                        {mOpen && g.units.map(u => unitRow(u, have.has(u.id), true))}
+                        {mOpen && g.units.map(u => unitRow(u, have.has(u.id), true, ownPl))}
                       </div>
                     )
                   })
-                  : us.map(u => unitRow(u, have.has(u.id), false)))}
+                  : us.map(u => unitRow(u, have.has(u.id), false, ownPl)))}
             </div>
           )
         })}

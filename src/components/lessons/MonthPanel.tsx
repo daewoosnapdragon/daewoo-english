@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import type { BookGroup, Card } from '@/lib/monthPanel'
 
 // ─── Due in {Month}: the units the class's plan has for the month, book by book ───
 // A card is dragged onto a day, or clicked and then a day clicked. Live units
 // first, then the ones coming next (greyed, still usable), then the placed
-// ones, faded. Nothing here writes; the page does, when a unit is added.
+// ones, faded. Nothing here writes; the page does, when a unit is added or
+// one of the teacher's own units (the My units book) is deleted.
 
 export const cardKey = (c: Card) => `${c.placementId}|${c.unitId}`
 
@@ -22,6 +23,10 @@ export interface MonthPanelProps {
   onDragEnd?: () => void
   /** Adds a unit of the teacher's own; resolves to an error message, or null when it was added. */
   onAddOwn?: (d: { name: string; weeks: number; lines: string[] }) => Promise<string | null>
+  /** The books (by book id) whose cards are the teacher's own units and get a delete button. */
+  ownBooks?: Set<string>
+  /** Asks, then deletes one of the teacher's own units; the page shows any error. */
+  onDeleteOwn?: (card: Card) => Promise<void>
   /** The year's plans are still being read. */
   loading?: boolean
   /** The year's plans could not be read. */
@@ -30,13 +35,19 @@ export interface MonthPanelProps {
   onShowPlaced: (v: boolean) => void
 }
 
-export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, onAddOwn, loading, failed, showPlaced, onShowPlaced }: MonthPanelProps) {
+export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, onAddOwn, ownBooks, onDeleteOwn, loading, failed, showPlaced, onShowPlaced }: MonthPanelProps) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [weeks, setWeeks] = useState('1')
   const [lines, setLines] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)   // the card being deleted
+  const remove = async (c: Card) => {
+    if (!onDeleteOwn || deleting) return
+    setDeleting(cardKey(c))
+    try { await onDeleteOwn(c) } finally { setDeleting(null) }
+  }
   const closeForm = () => { setAdding(false); setName(''); setWeeks('1'); setLines(''); setErr(null) }
   const submit = async () => {
     if (!onAddOwn || busy) return
@@ -85,6 +96,7 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
         {!loading && groups.map(g => {
           const cards = showPlaced ? g.cards : g.cards.filter(c => c.state !== 'placed')
           const firstNext = cards.findIndex(c => c.state === 'next')
+          const own = !!onDeleteOwn && !!ownBooks?.has(g.book.book_id)
           return (
             <div key={g.book.placement_id} className="border-l-4 my-1.5 pb-1" style={{ borderLeftColor: g.book.color }}>
               <div className="px-2.5 pt-1 pb-1 text-[length:calc(12.5px*var(--ts))] font-bold text-ink">{g.book.name}</div>
@@ -102,12 +114,21 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
                       role="button" tabIndex={0} aria-pressed={picked}
                       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(picked ? null : c) } }}
                       title={`${c.badge ? `${c.badge} · ` : ''}${c.name}`}
-                      className={`mx-2 my-1 px-2 py-1.5 rounded-md border bg-white cursor-grab active:cursor-grabbing select-none transition-colors ${
+                      className={`group mx-2 my-1 px-2 py-1.5 rounded-md border bg-white cursor-grab active:cursor-grabbing select-none transition-colors ${
                         picked ? 'border-accent ring-2 ring-accent/50' : 'border-border hover:border-rule-2'
                       } ${c.state === 'placed' ? 'opacity-40' : c.state === 'next' ? 'opacity-70 bg-paper-2' : ''}`}>
                       <div className="flex items-baseline gap-2">
                         {c.badge && <span className="shrink-0 text-[length:calc(11px*var(--ts))] text-ink-3 min-w-[40px]">{c.badge}</span>}
                         <span className={`flex-1 min-w-0 text-[length:calc(12px*var(--ts))] leading-snug ${c.state === 'next' ? 'text-ink-2' : 'text-ink'}`}>{c.name}</span>
+                        {own && (
+                          <button type="button" draggable={false} aria-label={`Delete ${c.name}`} title={`Delete ${c.name}`} disabled={!!deleting}
+                            onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
+                            onKeyDown={e => e.stopPropagation()}
+                            onClick={e => { e.stopPropagation(); void remove(c) }}
+                            className={`shrink-0 self-center p-0.5 -my-0.5 rounded text-ink-3 hover:text-ink hover:bg-paper-2 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:cursor-wait ${deleting === cardKey(c) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                            <Trash2 size={12} aria-hidden />
+                          </button>
+                        )}
                       </div>
                       {c.n > 0 && <div className="text-right text-[length:calc(11px*var(--ts))] whitespace-nowrap text-ink-3">Planned on {c.n} {c.n === 1 ? 'day' : 'days'}</div>}
                     </div>

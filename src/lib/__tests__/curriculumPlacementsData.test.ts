@@ -1,15 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const calls: { table: string; op: string; arg?: unknown }[] = []
+const calls: { table: string; op: string; arg?: unknown; eq?: [string, unknown][] }[] = []
 const unitRow = { id: 'u-new', book_id: 'b-new', sort_order: 1, title: 'Space', default_weeks: 1 }
+// What a select on curriculum_units finds, and a table+op that fails ("curriculum_units|delete"); reset before each test.
+const db: { units: unknown[]; fail: string | null } = { units: [unitRow], fail: null }
 
 // A chainable stand-in: every method returns the chain, awaiting it resolves, .single() resolves too.
 const chain = (table: string, op: string, arg?: unknown) => {
-  calls.push({ table, op, arg })
-  const result = { data: table === 'curriculum_units' && op === 'select' ? [unitRow] : null, error: null }
+  const call: (typeof calls)[number] = { table, op, arg, eq: [] }
+  calls.push(call)
+  const result = { data: table === 'curriculum_units' && op === 'select' ? db.units : null, error: db.fail === `${table}|${op}` ? { message: 'nope' } : null }
   const c: Record<string, unknown> = {}
   const self = () => c
-  for (const m of ['eq', 'in', 'limit', 'select']) c[m] = self
+  for (const m of ['in', 'limit', 'select']) c[m] = self
+  c.eq = (col: string, v: unknown) => { call.eq!.push([col, v]); return c }
   c.single = () => Promise.resolve({ data: { id: 'p-new' }, error: null })
   c.then = (res: (v: unknown) => unknown) => Promise.resolve(result).then(res)
   return c
@@ -20,7 +24,7 @@ vi.mock('@/lib/supabase', () => ({
     update: (a: unknown) => chain(t, 'update', a), delete: () => chain(t, 'delete'),
   }) },
 }))
-vi.mock('@/lib/activity', () => ({ logActivity: () => {} }))
+vi.mock('@/lib/activity', () => ({ logActivity: vi.fn() }))
 vi.mock('@/lib/curriculumRpc', () => ({ tryRpc: async () => ({ missing: true }), pacingPatchesJson: () => [] }))
 vi.mock('@/lib/curriculumData', () => ({
   saveBook: vi.fn(async () => ({ id: 'b-new', error: null })),
@@ -29,15 +33,16 @@ vi.mock('@/lib/curriculumData', () => ({
   saveObjective: vi.fn(async () => null),
 }))
 
-import { addOwnUnit, rememberLine, MY_UNITS } from '@/lib/curriculumPlacementsData'
+import { addOwnUnit, deleteOwnUnit, rememberLine, MY_UNITS } from '@/lib/curriculumPlacementsData'
 import { saveBook, saveUnit, saveObjective } from '@/lib/curriculumData'
+import { logActivity } from '@/lib/activity'
 
 const at = { english_class: 'Daisy', grade: 2, academic_year: '2026', monthFirst: '2026-11-01' }
 const sem = (type: string, s: string, e: string) => ({ academic_year: '2026', type, start_date: s, end_date: e })
 const base = { placements: [], books: [], series: [], pacing: [], units: [], semesters: [] as ReturnType<typeof sem>[] }
 const insertsTo = (t: string) => calls.filter(c => c.table === t && c.op === 'insert')
 
-beforeEach(() => { calls.length = 0; vi.clearAllMocks() })
+beforeEach(() => { calls.length = 0; db.units = [unitRow]; db.fail = null; vi.clearAllMocks() })
 
 describe('addOwnUnit', () => {
   it('first unit: makes the My units book with term year (it follows the class all year), sets weeks, adds the pacing row', async () => {
@@ -107,5 +112,47 @@ describe('rememberLine', () => {
   it('a line already among the lessons\' lines saves nothing', async () => {
     await rememberLine('u', 'Retell the story.', [{ text: 'retell the story' }], 'L', true)
     expect(saveObjective).not.toHaveBeenCalled()
+  })
+})
+
+describe('deleteOwnUnit', () => {
+  const placements = [{ id: 'p1', book_id: 'b1', english_class: 'Daisy', grade: 2, academic_year: '2026', term: 'year', is_master: true }] as any
+  const books = [{ id: 'b1', title: MY_UNITS }, { id: 'b2', title: 'Wonders 2' }] as any
+  const units = [{ id: 'u1', book_id: 'b1', sort_order: 1 }, { id: 'u2', book_id: 'b1', sort_order: 2 }, { id: 'w1', book_id: 'b2', sort_order: 1 }] as any
+  const pacing = [{ id: 'r1', placement_id: 'p1', unit_id: 'u1', sort_order: 1, weeks: 1, owner: 'master' }] as any
+  const planner = { placements, books, units, pacing }
+  const deletes = () => calls.filter(c => c.op === 'delete').map(c => `${c.table}:${c.eq!.map(e => e.join('=')).join(',')}`)
+
+  it('takes off the unit\'s plan rows, then the unit; the book stays while it has other units', async () => {
+    db.units = [{ id: 'u2' }]
+    expect(await deleteOwnUnit('u1', 'p1', planner, 'Debate · Daisy G2')).toBeNull()
+    expect(deletes()).toEqual(['curriculum_pacing:unit_id=u1', 'curriculum_units:id=u1'])
+    expect(logActivity).toHaveBeenCalledWith('deleted', 'Own unit: Debate · Daisy G2', { path: '/curriculum' })
+  })
+
+  it('the last unit: its placement and the book go too', async () => {
+    db.units = []
+    expect(await deleteOwnUnit('u1', 'p1', planner, 'Debate')).toBeNull()
+    expect(deletes()).toEqual(['curriculum_pacing:unit_id=u1', 'curriculum_units:id=u1', 'curriculum_placements:id=p1', 'curriculum_books:id=b1'])
+  })
+
+  it('never touches lesson plans already written', async () => {
+    db.units = []
+    await deleteOwnUnit('u1', 'p1', planner, 'Debate')
+    expect(calls.some(c => c.table === 'parent_calendar')).toBe(false)
+  })
+
+  it('refuses a unit of a publisher\'s book, and a unit it cannot find, writing nothing', async () => {
+    expect(await deleteOwnUnit('w1', 'p1', planner, 'Unit 1')).toMatch(/own units/)
+    expect(await deleteOwnUnit('gone', 'p1', planner, 'Gone')).toMatch(/Reload/)
+    expect(calls).toEqual([])
+    expect(logActivity).not.toHaveBeenCalled()
+  })
+
+  it('a failed delete comes back as its message and stops there', async () => {
+    db.fail = 'curriculum_units|delete'
+    expect(await deleteOwnUnit('u1', 'p1', planner, 'Debate')).toBe('nope')
+    expect(deletes()).toEqual(['curriculum_pacing:unit_id=u1', 'curriculum_units:id=u1'])
+    expect(logActivity).not.toHaveBeenCalled()
   })
 })

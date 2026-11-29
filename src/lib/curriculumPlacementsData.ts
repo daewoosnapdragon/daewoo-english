@@ -303,6 +303,41 @@ export async function addOwnUnit(
 }
 
 /**
+ * Deletes one of a teacher's own units (a unit of a "My units" book): its plan rows, then the unit; when the book has
+ * no units left, its placement and the book go too. Lesson plans already written keep their words (parent_calendar is
+ * never touched). `deleteUnit` is not used: it refuses a unit that is on a plan, and an own unit always is.
+ */
+export async function deleteOwnUnit(
+  unitId: string,
+  placementId: string,
+  planner: { pacing: CurriculumPacing[]; units: CurriculumUnit[]; placements: CurriculumPlacement[]; books: CurriculumBook[] },
+  label: string,
+): Promise<string | null> {
+  const unit = planner.units.find(u => u.id === unitId)
+  if (!unit) return 'That unit is not here any more. Reload the page.'
+  const book = planner.books.find(b => b.id === unit.book_id)
+  if (!book || book.title !== MY_UNITS) return 'Only your own units (My units) can be deleted here.'
+  // Own units are only on their own book's placements, so every plan row of the unit goes.
+  const { error: pe } = await supabase.from('curriculum_pacing').delete().eq('unit_id', unitId)
+  if (pe) return pe.message
+  const { error: ue } = await supabase.from('curriculum_units').delete().eq('id', unitId)
+  if (ue) return ue.message
+  logActivity('deleted', `Own unit: ${label}`, { path: PATH })
+  // Asked of the database, not the page: another teacher of the class may have added a unit since it loaded.
+  const { data: left, error: le } = await supabase.from('curriculum_units').select('id').eq('book_id', book.id).limit(1)
+  if (!le && !(left || []).length) {
+    const pl = planner.placements.find(p => p.id === placementId)
+    if (pl && pl.book_id === book.id) {
+      const { error } = await supabase.from('curriculum_placements').delete().eq('id', placementId)
+      if (error) return error.message
+    }
+    const { error } = await supabase.from('curriculum_books').delete().eq('id', book.id)
+    if (error) return error.message
+  }
+  return null
+}
+
+/**
  * Saves a written "Students will" line for a unit so it is offered again, unless the unit already has it. Never throws.
  * `fromFallback`: the unit has no saved bank and `existing` are its lessons' lines; those are saved first, in order,
  * so the first saved line does not hide them from every other teacher.

@@ -1,4 +1,4 @@
-import { BOOK_COLORS, bookName, splitUnitTitle, type CurriculumBook, type CurriculumLesson, type CurriculumObjective, type CurriculumResource, type CurriculumSeries, type CurriculumUnit } from '@/lib/curriculumCore'
+import { BOOK_COLORS, bookName, isOwnSeries, splitUnitTitle, type CurriculumBook, type CurriculumLesson, type CurriculumObjective, type CurriculumResource, type CurriculumSeries, type CurriculumUnit } from '@/lib/curriculumCore'
 import { termDates, type CurriculumPacing, type CurriculumPlacement, type SemesterLike } from '@/lib/curriculumPacing'
 import type { PlanDay, SubjectRow } from '@/lib/lessonSync'
 import { bareObjective } from '@/lib/curriculumWeek'
@@ -53,7 +53,7 @@ export function classBooks(i: ClassBooksInput): ClassBook[] {
     const planned = i.pacing.filter(r => r.placement_id === pl.id && r.owner === 'master').sort((a, b) => a.sort_order - b.sort_order).map(r => unitById.get(r.unit_id)).filter((u): u is CurriculumUnit => !!u)
     const ordered = planned.length ? planned : i.units.filter(u => u.book_id === bk.id).sort((a, b) => a.sort_order - b.sort_order)
     // A teacher's own book (series "Other", e.g. My units) has no subject word: plans go home to parents, and "Other:" means nothing to them.
-    const own = /^other$/i.test(se.name.trim())
+    const own = isOwnSeries(se.name)
     out.push({
       placement_id: pl.id, book_id: bk.id, label: own ? '' : se.name, level: bk.level_number, name: own ? bk.title : bookName(bk, se), color: BOOK_COLORS[se.color]?.hex || '#6B655B',
       units: ordered.map(u => {

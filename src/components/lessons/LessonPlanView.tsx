@@ -18,7 +18,7 @@ import { HALVES, academicYears, masterRows, termDates } from '@/lib/curriculumPa
 import { loadAwayDays } from '@/lib/calendarDays'
 import { addObjective, booksForLabel, copiedRow, escapeHtml, linkedRow, markAt, shiftMarks, withContent, withUnitRow, type BankLine, type RowMarks, type UnitMatch } from '@/lib/planLinks'
 import { monthCards, type Card } from '@/lib/monthPanel'
-import { addOwnUnit, rememberLine } from '@/lib/curriculumPlacementsData'
+import { MY_UNITS, addOwnUnit, deleteOwnUnit, rememberLine } from '@/lib/curriculumPlacementsData'
 import { useClassDrift } from '@/components/curriculum-planner/useClassDrift'
 import { useClassBooks } from './useClassBooks'
 import MonthPanel, { cardKey } from './MonthPanel'
@@ -778,6 +778,8 @@ function ParentCalendarView() {
   const panelFailed = yearFailed === yearKey
   const cardOf = (key: string) => groups.flatMap(g => g.cards).find(c => cardKey(c) === key) || null
   const bookOf = (c: Card) => classBooks.find(b => b.placement_id === c.placementId)
+  /** The class's own-units books (My units): their cards can be deleted from the panel. */
+  const ownBooks = useMemo(() => new Set(classBooks.filter(b => planner.books.find(x => x.id === b.book_id)?.title === MY_UNITS).map(b => b.book_id)), [classBooks, planner.books])
   /** A day the panel cannot place on: a day off or trip for the grade, or a weekday the grade has no class. */
   const panelDayOff = (date: string, weekday: number) => blockedDays[date]?.kind === 'off' || isNoClassDay(selectedGrade, weekday)
   const openDrop = (card: Card, date: string, weekday: number, el: HTMLElement) => {
@@ -1176,6 +1178,15 @@ ${pages.join('\n')}
               // Wait for the plan to reload so a second add finds the My units book rather than making another.
               await planner.reload()
               return null
+            }}
+            ownBooks={ownBooks}
+            onDeleteOwn={async c => {
+              const ok = await confirmDialog({ title: `Delete "${c.name}"?`, message: 'It comes off the class plan and this list. Lessons you have already written keep their words.', confirmLabel: 'Delete' })
+              if (!ok) return
+              const e = await deleteOwnUnit(c.unitId, c.placementId, planner, `${c.name} · ${selectedClass} G${selectedGrade}`)
+              if (e) { showToast(e, { tone: 'error' }); return }
+              if (picking && cardKey(picking) === cardKey(c)) setPicking(null)
+              await planner.reload()
             }}
             loading={panelLoading} failed={panelFailed}
             showPlaced={showPlaced} onShowPlaced={setShowPlaced} />

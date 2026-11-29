@@ -5,12 +5,12 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot, getKSTDateString } from '@/lib/utils'
-import { STRANDS, STRAND_LABEL, bookName, bookTone, splitUnitTitle, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
+import { STRANDS, STRAND_LABEL, bookName, bookTone, isOwnSeries, shownBookName, splitUnitTitle, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
 import { TERM_LABEL, academicYears, addDays, aimWeek, mondayOf, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { schoolWeekLabels, stretchModule } from '@/lib/classDrift'
 import { changedWeeks, classKey, columnOfTeaching, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels, withinRoom } from '@/lib/yearPlan'
 import { followOnStarts, hasSections, lineRoom, monthLabelCols, othersOnBook, sectionRuns, sparseWeekCols, zoomWindow } from '@/lib/classPlan'
-import { patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
+import { MY_UNITS, patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
 import { useClassDrift, type Hol } from './useClassDrift'
@@ -182,9 +182,10 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const seriesOf = (b: CurriculumBook | undefined): CurriculumSeries | undefined => b ? p.series.find(s => s.id === b.series_id) : undefined
   const bookOf = (pl: CurriculumPlacement) => p.books.find(b => b.id === pl.book_id)
   const strandOf = (pl: CurriculumPlacement): Strand => seriesOf(bookOf(pl))?.strand || 'other'
-  const labelOf = (pl: CurriculumPlacement) => { const b = bookOf(pl); return b ? bookName(b, seriesOf(b)) : '?' }
+  // A teacher's own book (series "Other") is its title alone: "My units", never "Other · My units".
+  const labelOf = (pl: CurriculumPlacement) => { const b = bookOf(pl); return b ? shownBookName(b, seriesOf(b)) : '?' }
   /** "IR 2": what fits beside another book on one line; the full name is in its tooltip. */
-  const shortOf = (pl: CurriculumPlacement) => { const b = bookOf(pl), se = seriesOf(b); if (!b) return '?'; const lv = (b.level_number || '').trim(); return [se ? initials(se.name) : '', lv.length <= 7 ? lv : ''].filter(Boolean).join(' ') || bookName(b, se) }
+  const shortOf = (pl: CurriculumPlacement) => { const b = bookOf(pl), se = seriesOf(b); if (!b) return '?'; if (isOwnSeries(se?.name)) return shownBookName(b, se); const lv = (b.level_number || '').trim(); return [se ? initials(se.name) : '', lv.length <= 7 ? lv : ''].filter(Boolean).join(' ') || bookName(b, se) }
   const mine = theYear ? p.placements.filter(x => x.english_class === cls && x.academic_year === theYear && x.is_master) : []
 
   const fail = (e: string | null) => { if (e) showToast(e); return !!e }
@@ -448,6 +449,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   /** A phonics book with many short units (Science of Reading: 91) gets a tall row, its patterns written up the bars so each one can be read; not in Year view when it is drawn by section. */
   const tall = (r: Row) => r.strand === 'phonics' && lineOf(r.grade, r.strand).some(pl => rowsOf(pl.id).length > 16 && !bySection(pl))
   /** A line's books in the order they run. */
+  /** A line of only the teacher's own books (strand other): its heading is "My units", not "Other". */
+  const ownLine = (r: Row) => r.strand === 'other' && plsOf(r).every(pl => isOwnSeries(seriesOf(bookOf(pl))?.name))
   const plsOf = (r: Row) => { const st = startsOn(r.grade, r.strand); return lineOf(r.grade, r.strand).sort((a, b) => (st.get(a.id) ?? 0) - (st.get(b.id) ?? 0) || a.created_at.localeCompare(b.created_at)) }
   const hasAim = (r: Row) => lineOf(r.grade, r.strand).some(pl => !!pl.aim_date)
 
@@ -791,7 +794,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     <div role="row" className="grid border-b border-rule" style={{ gridTemplateColumns: COLS, minHeight: tall(r) ? TALL_ROW : hasAim(r) ? 58 : 48 }}>
                       {/* One label column: the subject as a small heading over the line's books. */}
                       <div role="cell" className="px-2 py-1 flex flex-col justify-center min-w-0">
-                        <span className="px-1.5 text-[length:calc(10.5px*var(--ts))] uppercase tracking-wide text-ink-3 leading-tight">{ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</span>
+                        <span className="px-1.5 text-[length:calc(10.5px*var(--ts))] uppercase tracking-wide text-ink-3 leading-tight">{ownLine(r) ? MY_UNITS : ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</span>
                         {names(r)}
                       </div>
                       <div role="cell" className="relative">{lane(r)}</div>

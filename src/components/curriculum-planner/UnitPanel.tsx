@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { useApp } from '@/lib/context'
-import { bookName, splitUnitTitle } from '@/lib/curriculumCore'
+import { shownBookName, splitUnitTitle } from '@/lib/curriculumCore'
 import { mondayOf, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
 import { dropPacingMany, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { moduleGroups } from '@/lib/yearPlan'
@@ -43,7 +43,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const mine = rows.slice(from, to + 1)
   const first = mine[0], last = mine[mine.length - 1]
   const book = p.books.find(b => b.id === pl.book_id)
-  const bookLabel = book ? bookName(book, p.series.find(s => s.id === book.series_id)) : '?'
+  const bookLabel = book ? shownBookName(book, p.series.find(s => s.id === book.series_id)) : '?'
   const label = `${bookLabel} · ${pl.english_class} G${pl.grade}`
   const done = new Set(p.done.filter(d => d.placement_id === pl.id).map(d => d.unit_id))
   if (!first) return null

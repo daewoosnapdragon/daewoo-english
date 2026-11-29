@@ -99,6 +99,14 @@ export function bookName(book: Pick<CurriculumBook, 'level_number' | 'title'>, s
   return book.title && book.title.trim() && book.title.trim() !== base ? `${base} · ${book.title.trim()}` : base
 }
 
+/** A teacher's own book sits in the series "Other" (My units, a book added on Class plans): teachers and parents never see that word. */
+export const isOwnSeries = (name: string | null | undefined) => /^other$/i.test((name || '').trim())
+
+/** bookName, except a teacher's own book shows its title alone ("My units", not "Other · My units"). */
+export function shownBookName(book: Pick<CurriculumBook, 'level_number' | 'title'>, series: Pick<CurriculumSeries, 'name'> | undefined): string {
+  return isOwnSeries(series?.name) && book.title?.trim() ? book.title.trim() : bookName(book, series)
+}
+
 // ─── Tags ────────────────────────────────────────────────────────
 
 /** A skill tag as stored: lower case, single spaces, no trailing dots. */
