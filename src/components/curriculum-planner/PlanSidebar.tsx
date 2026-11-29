@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { GRADES } from '@/types'
-import { bookName, bookTone, colorHex, shownBookName, splitUnitTitle, type CurriculumUnit } from '@/lib/curriculumCore'
+import { bookTone, colorHex, shownBookName, splitUnitTitle, type CurriculumUnit } from '@/lib/curriculumCore'
 import { TERM_LABEL, groupByModule, masterRows, sectionKey, type Term } from '@/lib/curriculumPacing'
 import { moduleGroups } from '@/lib/yearPlan'
 import { hasSections } from '@/lib/classPlan'
@@ -77,7 +77,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
         const off = masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).map(r => r.id)
         if (!off.length) continue
         const b = p.books.find(x => x.id === pl.book_id)
-        const label = `${b ? bookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
+        const label = `${b ? shownBookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
         if (fail(await dropPacingMany(off, label))) { await p.reload(); return }
       }
       const fresh = offCount ? p.pacing.filter(r => !untick.has(r.unit_id) || !pls.some(pl => pl.id === r.placement_id)) : p.pacing
@@ -86,7 +86,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
         const toPlace = bookUnits.filter(u => ticked.has(u.id) && !have.has(u.id))
         if (!toPlace.length) continue
         const b = p.books.find(x => x.id === pl.book_id)
-        const label = `${b ? bookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
+        const label = `${b ? shownBookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
         if (fail(await placeUnits(pl.id, toPlace, masterRows(fresh, pl.id), bookUnits, label))) { await p.reload(); return }
       }
       await p.reload()

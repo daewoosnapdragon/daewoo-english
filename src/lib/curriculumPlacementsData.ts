@@ -324,15 +324,18 @@ export async function deleteOwnUnit(
   if (ue) return ue.message
   logActivity('deleted', `Own unit: ${label}`, { path: PATH })
   // Asked of the database, not the page: another teacher of the class may have added a unit since it loaded.
+  // The unit is gone by now; should tidying the empty book fail, it stays and is reused by the next + My own unit.
+  const leftOver = 'The unit is deleted. The empty My units book could not be tidied away; it will be used again next time.'
   const { data: left, error: le } = await supabase.from('curriculum_units').select('id').eq('book_id', book.id).limit(1)
-  if (!le && !(left || []).length) {
+  if (le) return leftOver
+  if (!(left || []).length) {
     const pl = planner.placements.find(p => p.id === placementId)
     if (pl && pl.book_id === book.id) {
       const { error } = await supabase.from('curriculum_placements').delete().eq('id', placementId)
-      if (error) return error.message
+      if (error) return leftOver
     }
     const { error } = await supabase.from('curriculum_books').delete().eq('id', book.id)
-    if (error) return error.message
+    if (error) return leftOver
   }
   return null
 }

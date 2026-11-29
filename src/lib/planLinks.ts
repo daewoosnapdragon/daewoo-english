@@ -1,4 +1,4 @@
-import { BOOK_COLORS, bookName, isOwnSeries, splitUnitTitle, type CurriculumBook, type CurriculumLesson, type CurriculumObjective, type CurriculumResource, type CurriculumSeries, type CurriculumUnit } from '@/lib/curriculumCore'
+import { BOOK_COLORS, isOwnSeries, shownBookName, splitUnitTitle, type CurriculumBook, type CurriculumLesson, type CurriculumObjective, type CurriculumResource, type CurriculumSeries, type CurriculumUnit } from '@/lib/curriculumCore'
 import { termDates, type CurriculumPacing, type CurriculumPlacement, type SemesterLike } from '@/lib/curriculumPacing'
 import type { PlanDay, SubjectRow } from '@/lib/lessonSync'
 import { bareObjective } from '@/lib/curriculumWeek'
@@ -55,7 +55,7 @@ export function classBooks(i: ClassBooksInput): ClassBook[] {
     // A teacher's own book (series "Other", e.g. My units) has no subject word: plans go home to parents, and "Other:" means nothing to them.
     const own = isOwnSeries(se.name)
     out.push({
-      placement_id: pl.id, book_id: bk.id, label: own ? '' : se.name, level: bk.level_number, name: own ? bk.title : bookName(bk, se), color: BOOK_COLORS[se.color]?.hex || '#6B655B',
+      placement_id: pl.id, book_id: bk.id, label: own ? '' : se.name, level: bk.level_number, name: shownBookName(bk, se), color: BOOK_COLORS[se.color]?.hex || '#6B655B',
       units: ordered.map(u => {
         const ls = (lessonsByUnit.get(u.id) || []).slice().sort((a, b) => a.sort_order - b.sort_order)
         const ids = new Set(ls.map(l => l.id))
