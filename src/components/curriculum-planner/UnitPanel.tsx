@@ -1,0 +1,143 @@
+'use client'
+
+import { useState } from 'react'
+import { useApp } from '@/lib/context'
+import { bookName, splitUnitTitle } from '@/lib/curriculumCore'
+import { layoutPacing, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
+import { dropPacingMany, setReviewWeeks } from '@/lib/curriculumPlacementsData'
+import { moduleGroups } from '@/lib/yearPlan'
+import { unitBank } from '@/lib/planLinks'
+import { standardInfo, standardTitle } from '@/lib/standardText'
+import type { Planner } from './usePlanner'
+import { ExternalLink, Trash2, X } from 'lucide-react'
+
+// The details of a unit (or an anthology's module) opened from its bar on the
+// Class plans: what it covers, its lessons, objectives, standards and files,
+// whether the class has finished it (read-only), and, for editors, the review
+// after it and taking it off the plan. Objectives are the unit's own bank only.
+
+const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10)
+const head = 'text-[length:calc(12px*var(--ts))] font-semibold text-ink-2 mb-1'
+const body = 'text-[length:calc(12.5px*var(--ts))] text-ink-2'
+
+export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose, fail }: {
+  p: Planner; pl: CurriculumPlacement; rows: CurriculumPacing[]; from: number; to: number; canEdit: boolean; ko: boolean
+  onClose: () => void; fail: (e: string | null) => boolean
+}) {
+  const { sp } = useApp()
+  const [busy, setBusy] = useState(false)
+  const mine = rows.slice(from, to + 1)
+  const first = mine[0]
+  const book = p.books.find(b => b.id === pl.book_id)
+  const bookLabel = book ? bookName(book, p.series.find(s => s.id === book.series_id)) : '?'
+  const label = `${bookLabel} · ${pl.english_class} G${pl.grade}`
+  const bars = layoutPacing(rows, p.units)
+  const done = new Set(p.done.filter(d => d.placement_id === pl.id).map(d => d.unit_id))
+  if (!first) return null
+
+  const drop = async (ids: string[], what: string) => {
+    if (busy) return
+    setBusy(true)
+    if (!fail(await dropPacingMany(ids, `${what} · ${label}`))) { await p.reload(); onClose() }
+    setBusy(false)
+  }
+  const review = async (wk: number) => {
+    if (busy) return
+    setBusy(true)
+    if (!fail(await setReviewWeeks([{ id: first.id, review_weeks: wk }], label))) await p.reload()
+    setBusy(false)
+  }
+  const dropBtn = (ids: string[], what: string, text: string) => (
+    <button disabled={busy} onClick={() => drop(ids, what)} className="inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline disabled:opacity-40"><Trash2 size={12} />{text}</button>
+  )
+  const frame = (children: React.ReactNode) => <section aria-label={ko ? '단원 자세히' : 'Unit details'} className="border border-rule rounded bg-surface p-4 m-2">{children}</section>
+
+  // An anthology's module: its stories, each of which can come off the plan.
+  if (to > from) {
+    const units = mine.map(r => p.units.find(u => u.id === r.unit_id))
+    const g = moduleGroups(units.map(u => ({ title: u?.title || '', summary: u?.summary || '' })))[0]
+    const name = g?.label || splitUnitTitle(units[0]?.title || '').name
+    const wk = mine.reduce((a, r) => a + (Number(r.weeks) || 0), 0)
+    return frame(<>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="m-0 text-[length:calc(15px*var(--ts))] font-semibold text-ink">{sp(name)}</p>
+          <p className="m-0 text-[length:calc(12px*var(--ts))] text-ink-3">{bookLabel} · {mine.length} {ko ? '이야기' : 'stories'} · {num(wk)} {ko ? '주' : 'wk'}</p>
+        </div>
+        <button onClick={onClose} className="text-ink-3 hover:text-ink" aria-label={ko ? '닫기' : 'Close'}><X size={14} /></button>
+      </div>
+      <ul className="mt-3 divide-y divide-rule">
+        {mine.map(r => {
+          const u = p.units.find(x => x.id === r.unit_id)
+          return (
+            <li key={r.id} className={`py-1.5 flex items-center gap-3 ${body}`}>
+              <span className="min-w-0 flex-1 truncate">{sp(u?.title || '?')}{done.has(r.unit_id) ? (ko ? ' · 완료' : ' · done') : ''}</span>
+              <span className="text-ink-3 tabular-nums">{num(Number(r.weeks) || 0)} {ko ? '주' : 'wk'}</span>
+              {canEdit && dropBtn([r.id], 'a story taken off', ko ? '계획에서 빼기' : 'Take off the plan')}
+            </li>
+          )
+        })}
+      </ul>
+      {canEdit && <div className="mt-3">{dropBtn(mine.map(r => r.id), 'a module taken off', ko ? '모듈 전체를 계획에서 빼기' : 'Take the whole module off the plan')}</div>}
+    </>)
+  }
+
+  const unit = p.units.find(u => u.id === first.unit_id)
+  if (!unit) return null
+  const t = splitUnitTitle(unit.title)
+  const lessons = p.lessons.filter(x => x.unit_id === unit.id).sort((a, b) => a.sort_order - b.sort_order)
+  // The unit's objective bank only: never lessons' objectives, which for some books came from teachers' plans.
+  const bank = unitBank(p.objectives.filter(o => o.unit_id === unit.id), [])
+  const ids = new Set(lessons.map(x => x.id))
+  const files = p.resources.filter(r => (r.unit_id === unit.id || (r.lesson_id && ids.has(r.lesson_id))) && !!r.url)
+  const bar = bars.find(b => b.unit.id === unit.id)
+  const codes = Array.from(new Set([...bank.flatMap(o => o.ccss), ...unit.ccss_codes]))
+  const isDone = done.has(unit.id)
+  const now = reviewOf(first)
+  const opt = (wk: number, text: string) => (
+    <button key={wk} disabled={busy} onClick={() => review(wk)} aria-pressed={now === wk}
+      className={`h-7 px-2.5 rounded border text-[length:calc(12px*var(--ts))] disabled:opacity-40 ${now === wk ? 'bg-ink text-paper border-ink' : 'border-rule-2 text-ink-2 hover:text-ink'}`}>{text}</button>
+  )
+  return frame(<>
+    <div className="flex items-start gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-[length:calc(15px*var(--ts))] font-semibold text-ink">{sp(t.name)}</p>
+        <p className="m-0 text-[length:calc(12px*var(--ts))] text-ink-3">
+          {bookLabel}{t.badge ? ` · ${t.badge}` : ''} · {lessons.length} {ko ? '차시' : lessons.length === 1 ? 'lesson' : 'lessons'} · {num(Number(first.weeks) || 0)} {ko ? '주' : 'wk'}
+          {bar ? ` · ${bar.start === bar.end ? (ko ? `${num(bar.start)}주차` : `week ${num(bar.start)}`) : (ko ? `${num(bar.start)}–${num(bar.end)}주차` : `weeks ${num(bar.start)}–${num(bar.end)}`)}${ko ? '' : ' of the term'}` : ''}
+          {isDone ? (ko ? ' · 완료' : ' · done') : ''}
+        </p>
+      </div>
+      <button onClick={onClose} className="text-ink-3 hover:text-ink" aria-label={ko ? '닫기' : 'Close'}><X size={14} /></button>
+    </div>
+    {unit.summary && <p className={`mt-2 leading-snug whitespace-pre-line ${body}`}>{sp(unit.summary)}</p>}
+    <div className="mt-3 grid gap-4 md:grid-cols-2">
+      <div>
+        <p className={head}>{ko ? '학습 목표' : 'Objectives'}</p>
+        {bank.length > 0
+          ? <ul className="space-y-1">{bank.map(o => <li key={o.text} className={body}><span className="italic text-ink-3">Students will</span> {sp(o.text)}</li>)}</ul>
+          : <p className={`${body} text-ink-3`}>{ko ? '이 단원의 학습 목표는 아직 없습니다.' : 'Objectives for this unit are not written yet.'}</p>}
+      </div>
+      {lessons.length > 0 && (
+        <div>
+          <p className={head}>{ko ? '차시' : 'Lessons'}</p>
+          <ol className={`space-y-0.5 ${body}`}>{lessons.map((x, i) => <li key={x.id}>{i + 1}. {sp(x.title)}</li>)}</ol>
+        </div>
+      )}
+    </div>
+    {codes.length > 0 && (
+      <div className="mt-3 flex flex-wrap gap-1">{codes.map(c => { const s = standardInfo(c); return <span key={c} title={standardTitle(c)} className="text-[length:calc(11.5px*var(--ts))] px-1.5 py-0.5 rounded border border-rule text-ink-2 cursor-help">{s.code}{s.plain ? ` · ${s.plain}` : ''}</span> })}</div>
+    )}
+    {files.length > 0 && (
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">{files.map(f => <li key={f.id}><a href={f.url} target="_blank" rel="noreferrer" className="text-[length:calc(12.5px*var(--ts))] text-accent inline-flex items-center gap-1 hover:underline"><ExternalLink size={11} />{f.name || 'File'}</a></li>)}</ul>
+    )}
+    {canEdit && (
+      <div className="mt-4 pt-3 border-t border-rule flex items-center gap-x-4 gap-y-2 flex-wrap">
+        <span className={`${body} text-ink`}>{ko ? '이 단원 뒤 복습:' : 'Review after this unit:'}</span>
+        <div className="flex gap-1.5">{opt(0, ko ? '없음' : 'None')}{opt(0.5, ko ? '½주' : '½')}{opt(1, ko ? '1주' : '1')}{opt(2, ko ? '2주' : '2')}</div>
+        <span className="flex-1" />
+        {dropBtn([first.id], 'a unit taken off', ko ? '계획에서 빼기' : 'Take off the plan')}
+      </div>
+    )}
+  </>)
+}

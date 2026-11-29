@@ -9,10 +9,11 @@ import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
 import { STRANDS, STRAND_LABEL, bookName, bookTone, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
 import { TERM_LABEL, academicYears, addDays, aimWeek, curriculumStart, holidayWeeks, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, viewWeeks, type CurriculumPlacement, type HolidayCounts, type Term } from '@/lib/curriculumPacing'
 import { changedWeeks, classKey, columnOfTeaching, fillYearWeeks, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels } from '@/lib/yearPlan'
-import { followOnStarts, zoomWindow } from '@/lib/classPlan'
+import { followOnStarts, othersOnBook, zoomWindow } from '@/lib/classPlan'
 import { patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
+import UnitPanel from './UnitPanel'
 import PlanSidebar, { SIDEBAR_GRADE_KEY } from './PlanSidebar'
 import { ChevronLeft, ChevronRight, Loader2, RotateCcw, Trash2 } from 'lucide-react'
 
@@ -43,6 +44,8 @@ const TRACK_PAD = 80          // right of the last week: room for a long book's 
 const TALL_ROW = 116          // a phonics row with many units: room for a pattern written up its bar
 const STRIP = 6               // a folded grade: one strip this tall per book, a line per subject
 const ZOOM_KEY = 'classplan-zoom'
+const OTHERS_KEY = 'classplan-others'
+const OTHER_H = 16            // a row of another class on the same book
 const openKey = (cls: string) => `classplan-open:${cls}`
 type Zoom = 'year' | 'spring' | 'fall'
 const ZOOMS: Zoom[] = ['year', 'spring', 'fall']
@@ -97,6 +100,12 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const canEdit = canManage || currentTeacher?.english_class === cls
   const [zoom, setZoom] = useState<Zoom>(() => { try { const z = localStorage.getItem(ZOOM_KEY); return (ZOOMS as string[]).includes(z || '') ? z as Zoom : 'year' } catch { return 'year' } })
   useEffect(() => { try { localStorage.setItem(ZOOM_KEY, zoom) } catch { /* private mode */ } }, [zoom])
+
+  // Other classes on the books of this class: a switch, remembered in this browser.
+  const [others, setOthers] = useState<boolean>(() => { try { return localStorage.getItem(OTHERS_KEY) === '1' } catch { return false } })
+  useEffect(() => { try { localStorage.setItem(OTHERS_KEY, others ? '1' : '0') } catch { /* private mode */ } }, [others])
+  // The unit or module whose details are open, under its grade's section.
+  const [openBar, setOpenBar] = useState<{ plId: string; from: number; to: number; grade: number } | null>(null)
 
   // Which grades are open, per class, remembered in this browser; every grade on a first visit.
   const [openMap, setOpenMap] = useState<Record<string, number[]>>({})
@@ -190,7 +199,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     window.addEventListener('keydown', close); window.addEventListener('pointerdown', close)
     return () => { window.removeEventListener('keydown', close); window.removeEventListener('pointerdown', close) }
   }, [anyPop])
-  useEffect(() => { setRvPop(null); setBookPop(null) }, [cls, theYear])
+  useEffect(() => { setRvPop(null); setBookPop(null); setOpenBar(null) }, [cls, theYear])
 
   // ← → switch class. Never with a modifier (Alt+← is Back), while typing, in a dialog, on a book's handle or with a menu open.
   useEffect(() => {
@@ -422,7 +431,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
               if (ks.length) level[kind] = levelForAll(ks.map(x => x.sg.labels), ks.map(x => room(x.L, x.R)), t => textWidth(t, fontPx))
             }
             const labelOfSeg = (sg: Seg, L: number, R: number) => { const ls = sg.labels; if (sg.kind === 'unit' || sg.kind === 'sl') return ls[Math.min(ls.length - 1, level[sg.kind] ?? 0)]; const t = pickLabel(ls, room(L, R), x => textWidth(x, fontPx)); return textWidth(t, fontPx) <= room(L, R) + 4 ? t : '' }
-            // Task 7 replaces this with the unit panel; review blocks keep this menu.
+            // Review blocks open this menu (with Remove); a unit's bar opens its details.
             const reviewMenu = (e: React.MouseEvent, k: number, name: string) => { if (!canEdit) return; const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(); setBookPop(null); setRvPop({ plId: pl.id, rowId: rowsP[k].id, label: name, now: rv[k] || 0, x: rc.left + rc.width / 2, y: rc.bottom + 6 }) }
             return (
               <Fragment key={pl.id}>
@@ -430,17 +439,16 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                 {segs.map(sg => {
                   const { a, z, L, R } = span(sg)
                   if (L >= c1 || R <= c0) return null
-                  const Tag = canEdit ? 'button' : 'div'
                   // Any unit but the first slides: it keeps its length, the unit before it fills the gap, the units after stay put.
                   const slides = canEdit && !anthology && sg.from > 0
                   return (
-                    <Tag key={sg.key + sg.from} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${canEdit ? (ko ? ' · 눌러서 복습 주 추가' + (slides ? ', 끌어서 옮기기' : '') : ' · click to add a review week after it' + (slides ? ', drag to move it' : '')) : ''}`}
-                      onClick={canEdit ? (e: React.MouseEvent) => { if (!slid.current) reviewMenu(e, sg.to, sg.labels[0]) } : undefined}
+                    <button key={sg.key + sg.from} aria-expanded={openBar?.plId === pl.id && openBar.from === sg.from} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${ko ? ' · 눌러서 자세히 보기' + (slides ? ', 끌어서 옮기기' : '') : ' · click for details' + (slides ? ', drag to move it' : '')}`}
+                      onClick={() => { if (slid.current) return; setRvPop(null); setBookPop(null); setOpenBar(o => o && o.plId === pl.id && o.from === sg.from && o.to === sg.to ? null : { plId: pl.id, from: sg.from, to: sg.to, grade: r.grade }) }}
                       onPointerDown={slides ? (e: React.PointerEvent) => { if (e.button === 0) startDrag(e, { plId: pl.id, kind: 'move', k: sg.from, to: sg.to, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: L }) } : undefined}
-                      className={`${barCls} ${slides ? 'cursor-grab active:cursor-grabbing touch-none' : canEdit ? 'cursor-pointer' : ''} ${canEdit ? 'hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent' : ''}`}
+                      className={`${barCls} ${slides ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-pointer'} hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent`}
                       style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, height: barH, background: sg.alt ? tone.alt : tone.fill, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}` }}>
                       {labelOfSeg(sg, L, R)}
-                    </Tag>
+                    </button>
                   )
                 })}
                 {rv.map((x, k) => {
@@ -495,6 +503,38 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       </div>
     )
   }
+
+  /** Other classes and grades on the books of a line, each drawn where it runs in its own line (read-only, dashed). */
+  const othersOf = (r: Row) => {
+    if (!others) return []
+    const pls = plsOf(r)
+    return pls.flatMap(pl => othersOnBook(p.placements, pl).map(o => {
+      const line = p.placements.filter(x => x.is_master && x.english_class === o.english_class && x.grade === o.grade && x.academic_year === o.academic_year && strandOf(x) === strandOf(o))
+      const rowsO = (x: CurriculumPlacement) => masterRows(p.pacing, x.id)
+      const st = followOnStarts(line.map(x => ({ id: x.id, term: x.term, created_at: x.created_at, span: totalWeeks(rowsO(x)) })), yw, hol[o.grade].hc)
+      return { pl, o, shift: st.get(o.id) ?? 0, total: totalWeeks(rowsO(o)), multi: pls.length > 1 }
+    }))
+  }
+  const othersRows = (r: Row) => othersOf(r).map(({ pl, o, shift, total, multi }) => {
+    const h = hol[o.grade], tone = bookTone(seriesOf(bookOf(o))?.color)
+    const L = edgeL(shift, h), R = Math.min(N, edgeR(shift + total, h))
+    const tip = `${labelOf(o)} · ${o.english_class} G${o.grade} · ${num(total)} ${ko ? '주' : 'wk'} · ${ko ? '끝' : 'ends'} ${whenEnds(shift + total, h)}`
+    return (
+      <div key={pl.id + o.id} role="row" className="grid border-b border-rule/50 bg-paper/40" style={{ gridTemplateColumns: COLS, height: OTHER_H }}>
+        <div role="cell" />
+        <div role="cell" />
+        <div role="cell" className="px-2 flex items-center min-w-0 text-[length:calc(11px*var(--ts))] text-ink-3 leading-none"><span className="truncate" title={tip}>↳ {o.english_class} G{o.grade}{multi ? ` · ${shortOf(pl)}` : ''}</span></div>
+        <div role="cell" className="relative">
+          <div data-track className="relative h-full" style={{ marginRight: TRACK_PAD }}>
+            <div className="absolute inset-0 overflow-hidden">
+              {backdrop(o.grade)}
+              {total > 0 && L < c1 && R > c0 && <div title={tip} className="absolute top-[2px] bottom-[2px] rounded-[3px] border border-dashed pointer-events-none" style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, borderColor: tone.text, background: tone.alt, opacity: 0.55 }} />}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  })
 
   /** A folded grade's summary: a thin strip per book across the year, a line per subject. */
   const strips = (g: number, gRows: Row[]) => {
@@ -580,7 +620,10 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
         </div>
         {!canEdit && <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{ko ? '보기 전용' : 'Read only'}</span>}
         <span className="flex-1" />
-        {/* Task 7: the "Show other classes on my books" switch goes here. */}
+        <label className="inline-flex items-center gap-1.5 text-[length:calc(12.5px*var(--ts))] text-ink-2 cursor-pointer select-none">
+          <input type="checkbox" checked={others} onChange={e => setOthers(e.target.checked)} className="accent-[rgb(var(--accent))]" />
+          {ko ? '같은 책을 쓰는 다른 반 보기' : 'Show other classes on my books'}
+        </label>
         <div role="group" aria-label={ko ? '보기' : 'Zoom'} className="inline-flex rounded border border-rule-2 overflow-hidden">
           {ZOOMS.map(z => <button key={z} onClick={() => setZoom(z)} aria-pressed={zoom === z} className={`h-8 px-3 text-[length:calc(12.5px*var(--ts))] ${z !== 'year' ? 'border-l border-rule-2' : ''} ${zoom === z ? 'bg-ink text-paper' : 'text-ink-2 hover:text-ink'}`}>{ZOOM_LABEL[z]}</button>)}
         </div>
@@ -623,14 +666,21 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     </div>
                   </div>
                   {isOpen && gRows.map(r => (
-                    <div key={r.key} role="row" className="grid border-b border-rule" style={{ gridTemplateColumns: COLS, height: tall(r) ? TALL_ROW : hasAim(r) ? 50 : 40 }}>
+                    <Fragment key={r.key}>
+                    <div role="row" className="grid border-b border-rule" style={{ gridTemplateColumns: COLS, height: tall(r) ? TALL_ROW : hasAim(r) ? 50 : 40 }}>
                       <div role="cell" />
                       <div role="cell" className="px-2 flex items-center text-[length:calc(12px*var(--ts))] text-ink-2">{ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</div>
                       <div role="cell" className="px-2 flex items-center min-w-0">{names(r)}</div>
                       <div role="cell" className="relative">{lane(r)}</div>
                     </div>
+                    {othersRows(r)}
+                    </Fragment>
                   ))}
-                  {/* Task 7: the unit panel opens here, under the open grade's section. */}
+                  {isOpen && openBar && openBar.grade === g && (() => {
+                    const pl = mine.find(x => x.id === openBar.plId)
+                    if (!pl) return null
+                    return <div role="row"><div role="cell"><UnitPanel p={p} pl={pl} rows={rowsOf(pl.id)} from={openBar.from} to={openBar.to} canEdit={canEdit} ko={ko} onClose={() => setOpenBar(null)} fail={fail} /></div></div>
+                  })()}
                 </Fragment>
               )
             })}
@@ -641,7 +691,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       <p className="shrink-0 text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-relaxed max-w-[75ch]">
         {ko ? '같은 줄의 교재는 앞 교재가 끝나는 곳에서 이어집니다. 점선 테두리 = 제안 길이 · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주와 교재 시작 전 주 · 빨간 빗금 = 학기 넘침 · 세로 점선 = 레벨 테스트 · 굵은 점선 = 목표일.' : 'Books on one line follow on: each starts where the one before it ends. Dashed outline = a book’s suggested length. Striped = review weeks. Grey hatching = holiday weeks, and weeks before the curriculum starts (Settings); red = past the book’s term. Vertical dashes = level tests, tagged with the unit each book is on; a heavier dashed line = a book’s aim date.'}
         {canEdit
-          ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 단원을 끌면 그 단원만 옮겨집니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. Drag a unit to move just that unit. Click a unit to add a review week after it; click a review block to remove it.')
+          ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 단원을 끌면 그 단원만 옮겨집니다. 단원을 누르면 자세한 내용과 복습 주를 볼 수 있습니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. Drag a unit to move just that unit. Click a unit to see its details and add a review week after it; click a review block to change or remove it.')
           : (ko ? ' 이 반의 담임 선생님과 관리자만 바꿀 수 있습니다.' : ' Only this class’s teacher, admin and head teachers change this plan.')}
       </p>
 
