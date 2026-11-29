@@ -44,7 +44,7 @@ Kyla wants teachers to place their own classes' books on Books by class rather t
 
 ## Constraints
 
-- One new table, SQL pasted by Kyla inline in chat: `curriculum_class_approvals (id uuid pk, english_class text, academic_year text, snapshot jsonb, approved_by uuid references teachers(id) on delete set null, approved_at timestamptz default now(), unique (english_class, academic_year))`, open policy like the other curriculum tables. Before it is run, Books by class works as now and the Approve button is replaced by the app's usual "needs a database update" note (`needsUpdate`).
+- One new table, SQL pasted by Kyla inline in chat: `curriculum_class_approvals (id uuid pk, english_class text, academic_year text, snapshot jsonb, approved_by uuid references teachers(id) on delete set null, approved_by_name text (shown on the approval line without a teachers lookup), approved_at timestamptz default now(), unique (english_class, academic_year))`, open policy like the other curriculum tables. Before it is run, Books by class works as now and the Approve button is replaced by the app's usual "needs a database update" note (`needsUpdate`).
 - No Supabase env locally: verify with unit tests, `tsc` on touched files and `next build`.
 
 ## Approaches
