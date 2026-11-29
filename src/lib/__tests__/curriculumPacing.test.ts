@@ -178,3 +178,20 @@ describe('the curriculum start date', () => {
     expect(holidayWeeks(away, spring, '2028-03-20').get(2)).toBe('Spring break')
   })
 })
+
+import { planModules } from '../curriculumPacing'
+describe('planModules', () => {
+  const u = (id: string, title: string) => ({ id, title } as CurriculumUnit)
+  const units = [u('a', 'M9 W1 · Story'), u('b', 'M9 W2 · Story'), u('c', 'M10 W1 · Story'), u('d', 'M1 W1 · Story'), u('e', 'M3 W1 · Story'), u('f', 'M4 W2 · Story'), u('g', 'Unit 3 · Plain')]
+  const r = (unit_id: string, sort_order: number, owner: 'master' | 'teacher' = 'master') => ({ id: unit_id + owner, placement_id: 'p', unit_id, sort_order, weeks: 1, owner } as CurriculumPacing)
+  it('names the modules on a plan as ranges', () => {
+    expect(planModules([r('a', 0), r('b', 1), r('c', 2)], units)).toBe('M9–M10')
+    expect(planModules([r('d', 0), r('e', 1), r('f', 2), r('a', 3)], units)).toBe('M1, M3–M4, M9')
+    expect(planModules([r('c', 0)], units)).toBe('M10')
+  })
+  it('ignores units with no module, teacher rows, and an empty plan', () => {
+    expect(planModules([r('g', 0)], units)).toBe('')
+    expect(planModules([], units)).toBe('')
+    expect(planModules([r('a', 0), r('c', 1, 'teacher')], units)).toBe('M9')
+  })
+})

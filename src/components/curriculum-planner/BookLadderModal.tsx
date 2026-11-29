@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Overlay from '@/components/ui/Overlay'
 import { STRAND_LABEL, bookName, levelShort, type CurriculumBook } from '@/lib/curriculumCore'
-import { TERMS, TERM_LABEL, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
+import { TERMS, TERM_LABEL, planModules, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { assignBook } from '@/lib/curriculumPlacementsData'
 import { lastYearFor } from '@/lib/yearPlan'
 import { compareLevels, ladderMarks, neighbours, resolveLadders, type Mark, type ResolvedTrack, type Rung } from '@/lib/bookLadder'
@@ -51,7 +51,13 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
   const { ladders, others } = useMemo(() => resolveLadders(p.books, p.series), [p.books, p.series])
   const seriesOf = (b: CurriculumBook) => p.series.find(s => s.id === b.series_id)
   const nameOf = (b: CurriculumBook) => bookName(b, seriesOf(b))
-  const plName = (pl: CurriculumPlacement) => { const b = p.books.find(x => x.id === pl.book_id); return b ? nameOf(b) : '?' }
+  // A placement's name; an anthology (Into Reading) adds the modules on its plan ("Into Reading 2 · M1–M5").
+  const plName = (pl: CurriculumPlacement) => {
+    const b = p.books.find(x => x.id === pl.book_id)
+    if (!b) return '?'
+    const mods = seriesOf(b)?.kind === 'anthology' ? planModules(p.pacing.filter(r => r.placement_id === pl.id), p.units) : ''
+    return mods ? `${nameOf(b)} · ${mods}` : nameOf(b)
+  }
   const termWord = (t: Term) => ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en.toLowerCase()
   const gradeTag = (c: string) => ko ? `${c} ${grade}학년` : `${c} G${grade}`
   const thisYear = (c: string) => p.placements.filter(x => x.is_master && x.english_class === c && x.grade === grade && x.academic_year === year).sort(byTerm)
@@ -113,7 +119,7 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
     if (missing) tags.push({ t: ko ? '앱에 아직 없음' : 'not in the app yet', c: 'text-ink-3' })
     if (retired) tags.push({ t: ko ? '사용 안 함' : 'retired', c: 'text-ink-3' })
     if (b) {
-      mine.filter(x => x.book_id === b.id).forEach(x => tags.push({ t: `✓ ${termWord(x.term)}`, c: on ? 'text-paper' : onAccent ? 'text-white' : 'text-ink font-semibold' }))
+      mine.filter(x => x.book_id === b.id).forEach(x => { const m = seriesOf(b)?.kind === 'anthology' ? planModules(p.pacing.filter(r => r.placement_id === x.id), p.units) : ''; tags.push({ t: `✓ ${termWord(x.term)}${m ? ` · ${m}` : ''}`, c: on ? 'text-paper' : onAccent ? 'text-white' : 'text-ink font-semibold' }) })
       sideBooks.forEach(({ c, pls }) => { if (pls.some(x => x.book_id === b.id)) tags.push({ t: gradeTag(c), c: on ? 'text-paper' : onAccent ? 'text-white' : 'text-info' }) })
     }
     return (

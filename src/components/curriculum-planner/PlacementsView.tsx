@@ -6,7 +6,7 @@ import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot } from '@/lib/utils'
 import { STRAND_LABEL, bookName, colorHex, levelShort, type CurriculumBook, type Strand } from '@/lib/curriculumCore'
-import { TERMS, TERM_LABEL, academicYears, termsFor, yearWeeks, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
+import { TERMS, TERM_LABEL, academicYears, planModules, termsFor, yearWeeks, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { copyPlacements, deletePlacement, setAimDate, updatePlacementTerm } from '@/lib/curriculumPlacementsData'
 import { usePlanner, type Planner } from './usePlanner'
 import PeriodsLine from './PeriodsLine'
@@ -64,13 +64,16 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
     const se = book ? seriesOf(book) : undefined
     const on = open === pl.id
     const color = colorHex(se?.color || 'slate')
+    // An anthology (Into Reading) shows which modules are on its plan; other books show their full level when the mark shortens it.
+    const mods = se?.kind === 'anthology' ? planModules(p.pacing.filter(r => r.placement_id === pl.id), p.units) : ''
+    const sub = se?.kind === 'anthology' ? (mods || (ko ? '모듈 아직 없음' : 'no modules yet')) : book && levelShort(book.level_number) !== book.level_number ? book.level_number : ''
     return (
       <button key={pl.id} onClick={() => { setOpen(on ? null : pl.id); setPlacing(null); setCopying(null) }}
-        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)} · ${TERM_LABEL[pl.term].en}`}>
+        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${TERM_LABEL[pl.term].en}`}>
         <span className="font-display text-[length:calc(15px*var(--ts))] leading-none shrink-0" style={{ color }}>{levelShort(book?.level_number) || '·'}</span>
         <span className="min-w-0 flex-1">
           <span className="block text-[length:calc(11.5px*var(--ts))] font-medium text-ink truncate">{se?.name || '?'}</span>
-          <span className="block text-[length:calc(11.5px*var(--ts))] truncate text-ink-3">{book && levelShort(book.level_number) !== book.level_number ? book.level_number : ''}</span>
+          <span className={`block text-[length:calc(11.5px*var(--ts))] truncate ${mods ? 'text-ink-2 font-medium' : 'text-ink-3'}`}>{sub}</span>
         </span>
         {showTags && <span className={`shrink-0 text-[length:calc(11.5px*var(--ts))] font-semibold px-1 rounded ${pl.term === 'year' ? 'bg-ink text-paper' : 'bg-paper-3 text-ink-2'}`}>{TERM_TAG[pl.term]}</span>}
       </button>

@@ -340,3 +340,23 @@ export function groupByModule<T extends { title: string; sort_order: number }>(u
   }
   return out
 }
+
+/** The modules a plan's master rows cover, as ranges in module order ("M9–M10", "M1, M3–M4"); '' when none of its units sits in a module. */
+export function planModules(rows: CurriculumPacing[], units: Pick<CurriculumUnit, 'id' | 'title'>[]): string {
+  const nums = new Set<number>()
+  for (const r of rows) {
+    if (r.owner !== 'master') continue
+    const u = units.find(x => x.id === r.unit_id)
+    const k = u ? sectionKey(u.title) : 'other'
+    if (/^M\d+$/.test(k)) nums.add(Number(k.slice(1)))
+  }
+  const sorted = Array.from(nums).sort((a, b) => a - b)
+  const out: string[] = []
+  for (let i = 0; i < sorted.length; i++) {
+    let j = i
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++
+    out.push(j > i ? `M${sorted[i]}–M${sorted[j]}` : `M${sorted[i]}`)
+    i = j
+  }
+  return out.join(', ')
+}
