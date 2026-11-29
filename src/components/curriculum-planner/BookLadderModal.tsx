@@ -166,7 +166,6 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
     const retired = !!b && b.status === 'retired'
     const on = !!b && isPicked(b.id)
     const style = missing ? 'bg-paper-2 border border-dashed border-rule-2 text-ink-3' : on ? 'bg-ink border border-ink text-paper' : RUNG_STYLE[mark || 'none']
-    const onAccent = on
     const text = b && !r.level ? b.title : /^[^\d\s]+$/.test(r.level) ? r.level : levelShort(r.level)
     const full = b ? nameOf(b) : `${r.series} ${r.level}`
     const why = missing ? (ko ? ' · 앱에 아직 없음' : ' · not in the app yet') : retired ? (ko ? ' · 사용 안 함' : ' · retired') : ''
@@ -175,8 +174,8 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
     if (missing) tags.push({ t: ko ? '앱에 아직 없음' : 'not in the app yet', c: 'text-ink-3' })
     if (retired) tags.push({ t: ko ? '사용 안 함' : 'retired', c: 'text-ink-3' })
     if (b) {
-      mine.filter(x => x.book_id === b.id).forEach(x => { const m = seriesOf(b)?.kind === 'anthology' ? planModules(p.pacing.filter(r => r.placement_id === x.id), p.units) : ''; tags.push({ t: `✓ ${termWord(x.term)}${m ? ` · ${m}` : ''}`, c: on ? 'text-paper' : onAccent ? 'text-white' : 'text-ink font-semibold' }) })
-      sideBooks.forEach(({ c, pls }) => { if (pls.some(x => x.book_id === b.id)) tags.push({ t: gradeTag(c), c: on ? 'text-paper' : onAccent ? 'text-white' : 'text-info' }) })
+      mine.filter(x => x.book_id === b.id).forEach(x => { const m = seriesOf(b)?.kind === 'anthology' ? planModules(p.pacing.filter(r => r.placement_id === x.id), p.units) : ''; tags.push({ t: `✓ ${termWord(x.term)}${m ? ` · ${m}` : ''}`, c: on ? 'text-paper' : 'text-ink font-semibold' }) })
+      sideBooks.forEach(({ c, pls }) => { if (pls.some(x => x.book_id === b.id)) tags.push({ t: gradeTag(c), c: on ? 'text-paper' : 'text-info' }) })
     }
     return (
       <button key={r.key} type="button" disabled={!r.pickable} onClick={() => b && toggle(b.id)} title={full + why} aria-pressed={on}
@@ -272,7 +271,7 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
             {showOthers && (
               <label className={`${small} text-ink-3 flex items-center gap-2 flex-wrap`}>{ko ? '다른 책' : 'Other books'}
                 <select value="" onChange={e => { const id = e.target.value; if (id && !isPicked(id)) toggle(id) }} className={`${sel} min-w-[240px] max-w-full`}>
-                  <option value="">{ko ? '책 추가…' : 'Add a book…'}</option>
+                  <option value="">{ko ? '책 고르기…' : 'Pick a book…'}</option>
                   {otherChoices.map(b => <option key={b.id} value={b.id} disabled={isPicked(b.id)}>{nameOf(b)}{seriesOf(b)?.kind === 'anthology' ? (ko ? ' (선집)' : ' (anthology)') : ''}</option>)}
                 </select>
               </label>
@@ -300,7 +299,7 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
                       </span>
                     )}
                     {c.dup && <span className="text-[length:calc(11.5px*var(--ts))] text-warn">{ko ? '이미 배치됨' : 'already placed for this term'}</span>}
-                    <button onClick={() => toggle(c.book.id)} aria-label={ko ? '빼기' : 'Unpick'} className="p-1 rounded text-ink-3 hover:text-ink hover:bg-surface"><X size={12} /></button>
+                    <button onClick={() => toggle(c.book.id)} aria-label={ko ? `${nameOf(c.book)} 빼기` : `Take ${nameOf(c.book)} off the picks`} title={ko ? '빼기' : 'Take off the picks'} className="p-1 rounded text-ink-3 hover:text-ink hover:bg-surface"><X size={12} aria-hidden /></button>
                   </span>
                   {why.map((w, i) => <span key={i} className={`${small} text-warn`}>{w}</span>)}
                   </div>
@@ -310,7 +309,7 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
             )}
             <div className="flex items-center gap-3 flex-wrap">
               <span className="text-[length:calc(12.5px*var(--ts))] text-ink-3 min-w-0">{chosen.length ? (ko ? `${chosen.length}권 선택함` : `${chosen.length} ${chosen.length === 1 ? 'book' : 'books'} picked`) : (ko ? '사다리에서 책을 하나 이상 고르세요' : 'Pick one or more books on the ladders')}</span>
-              {chosen.length > 1 && <button onClick={() => setPicks([])} className={`${small} text-ink-3 hover:text-ink underline`}>{ko ? '모두 빼기' : 'Clear'}</button>}
+              {chosen.length > 1 && <button onClick={() => setPicks([])} className={`${small} text-ink-3 hover:text-ink underline`}>{ko ? '모두 빼기' : 'Take them all off'}</button>}
               <span className="flex-1" />
               <button onClick={requestClose} className={btn}>{ko ? '취소' : 'Cancel'}</button>
               <button onClick={() => setShowOthers(v => !v)} className={`${btn} ${showOthers ? 'bg-paper-2 text-ink' : ''}`}>{ko ? '다른 책…' : 'Other books…'}</button>

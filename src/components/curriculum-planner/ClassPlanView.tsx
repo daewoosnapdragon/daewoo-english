@@ -16,10 +16,10 @@ import { usePlanner } from './usePlanner'
 import { useClassDrift, type Hol } from './useClassDrift'
 import UnitPanel from './UnitPanel'
 import PlanSidebar, { SIDEBAR_GRADE_KEY } from './PlanSidebar'
-import { ChevronLeft, ChevronRight, Loader2, RotateCcw, Trash2 } from 'lucide-react'
+import { Loader2, RotateCcw, Trash2 } from 'lucide-react'
 
 // ─── Class plans: the one pacing screen ──────────────────────────────────
-// One class at a time (‹ Daisy ›, or the arrow keys), every grade a section
+// One class at a time (the class pills, or the ← → keys), every grade a section
 // that folds to a strip of its books. An open grade has a line per subject
 // with its books across the year; books on one line follow on (each starts
 // where the one before it ends, in the order they were assigned). Year shows
@@ -239,11 +239,14 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const fontPx = 11 * (typeof document !== 'undefined' ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ts')) || 1) : 1)
   /** Undo after a saving change: the toast puts the book's rows back as they were before it (one level). */
   const snapOf = (plId: string) => ({ rows: masterRows(p.pacing, plId).map(r => ({ ...r })), placementIds: [plId] })
-  const undoToast = (snap: ReturnType<typeof snapOf>, name: string, label: string) => offerPacingUndo({ message: ko ? `${name}: 계획을 저장했습니다` : `${name}: plan saved`, snap, label, ko, showToast, reload: p.reload, busy: setSaving })
+  const undoToast = (snap: ReturnType<typeof snapOf>, message: string, label: string) => offerPacingUndo({ message, snap, label, ko, showToast, reload: p.reload, busy: setSaving })
+  /** The toasts' words, the same as the unit panel's: "Into Reading 2: plan saved", "Into Reading 2: review weeks saved". */
+  const savedMsg = (name: string) => ko ? `${name}: 계획을 저장했습니다` : `${name}: plan saved`
+  const reviewMsg = (name: string) => ko ? `${name}: 복습 주를 저장했습니다` : `${name}: review weeks saved`
   const setReview = async (patches: { id: string; review_weeks: number }[], what: string, pl?: CurriculumPlacement) => {
     setRvPop(null); setSaving(true)
     const snap = pl ? snapOf(pl.id) : null
-    if (!fail(await setReviewWeeks(patches, what))) { await p.reload(); if (snap && pl) undoToast(snap, labelOf(pl), `review weeks in ${what}`) }
+    if (!fail(await setReviewWeeks(patches, what))) { await p.reload(); if (snap && pl) undoToast(snap, reviewMsg(labelOf(pl)), `review weeks in ${what}`) }
     setSaving(false)
   }
   // A book's rows in plan order, read once per render (every line's drawing asks for them several times).
@@ -268,7 +271,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     setSaving(true)
     const snap = snapOf(pl.id), label = `${labelOf(pl)} · ${pl.english_class} G${pl.grade} ${what}`
     const err = await patchMasterRows(patches, label)
-    if (!fail(err)) { await p.reload(); undoToast(snap, labelOf(pl), label) }
+    if (!fail(err)) { await p.reload(); undoToast(snap, savedMsg(labelOf(pl)), label) }
     if (draftRef.current?.id === pl.id) setDraft(null)
     setSaving(false)
   }
@@ -542,7 +545,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
               if (ks.length) level[kind] = levelForAll(ks.map(x => x.sg.labels), ks.map(x => room(x.L, x.R)), t => textWidth(t, fontPx))
             }
             const labelOfSeg = (sg: Seg, L: number, R: number) => { const ls = sg.labels; if (sg.kind === 'unit' || sg.kind === 'sl') return ls[Math.min(ls.length - 1, level[sg.kind] ?? 0)]; const t = pickLabel(ls, room(L, R), x => textWidth(x, fontPx)); return textWidth(t, fontPx) <= room(L, R) + 4 ? t : '' }
-            // Review blocks open this menu (with Remove); a unit's bar opens its details.
+            // Review blocks open this menu (with Take off); a unit's bar opens its details.
             const reviewMenu = (e: React.MouseEvent, k: number, name: string) => { if (!canEdit) return; const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(); setBookPop(null); setRvPop({ plId: pl.id, rowId: rowsP[k].id, label: name, now: reviewOf(rowsP[k]), x: rc.left + rc.width / 2, y: rc.bottom + 6 }) }
             return (
               <Fragment key={pl.id}>
@@ -572,7 +575,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   const u = p.units.find(uu => uu.id === rowsP[k].unit_id), name = u ? unitLabels(u.title, seriesOf(it.b)?.strand === 'phonics')[0] : ''
                   const lab = pickLabel([ko ? '복습' : 'Review', 'R'], room(L, R), t => textWidth(t, fontPx))
                   return (
-                    <button key={'rv' + k} disabled={!canEdit} onClick={e => reviewMenu(e, k, name)} title={`${ko ? '복습' : 'Review'}: ${name} · ${num(x)} wk${canEdit ? (ko ? ' · 눌러서 바꾸거나 지우기 (Delete 키)' : ' · click to change or remove it (or press Delete)') : ''}`}
+                    <button key={'rv' + k} disabled={!canEdit} onClick={e => reviewMenu(e, k, name)} title={`${ko ? '복습' : 'Review'}: ${name} · ${num(x)} wk${canEdit ? (ko ? ' · 눌러서 바꾸거나 빼기 (Delete 키)' : ' · click to change it or take it off (or press Delete)') : ''}`}
                       onKeyDown={e => { if ((e.key === 'Delete' || e.key === 'Backspace') && canEdit && !saving) { e.preventDefault(); void setReview([{ id: rowsP[k].id, review_weeks: 0 }], `${labelOf(pl)} · ${pl.english_class} G${pl.grade}`, pl) } }}
                       className={`${barCls} ${canEdit ? 'cursor-pointer' : 'cursor-default'}`}
                       style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, height: barH, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}`, backgroundImage: `repeating-linear-gradient(135deg, ${tone.alt} 0 5px, ${tone.fill} 5px 10px)` }}>
@@ -592,8 +595,9 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
             <Fragment key={pl.id}>
               {/* Units that start at or after the term end (the hard stop): a tag on the book's end, at the term's edge; hover lists them. */}
               {it.hidden > 0 && inWin(it.stopCol) && (
-                <span title={`${ko ? '학기 끝 전에 들어가지 않는 단원' : 'Units that don’t fit before the term ends'}: ${it.hiddenNames.join(' · ')}`}
-                  className="absolute top-0 -translate-x-full -ml-2 z-[4] rounded-sm bg-warn-soft text-warn border border-warn/40 px-1 text-[length:calc(11px*var(--ts))] font-semibold leading-[13px] whitespace-nowrap cursor-help" style={{ left: pos(it.stopCol) }}>
+                <span tabIndex={0} title={`${ko ? '학기 끝 전에 들어가지 않는 단원' : 'Units that don’t fit before the term ends'}: ${it.hiddenNames.join(' · ')}`}
+                  aria-label={`${ko ? `${labelOf(pl)}: 학기 끝 전에 들어가지 않는 단원 ${it.hidden}개` : `${labelOf(pl)}: ${it.hidden} ${it.hidden === 1 ? 'unit doesn’t' : 'units don’t'} fit before the term ends`}: ${it.hiddenNames.join(', ')}`}
+                  className="absolute top-0 -translate-x-full -ml-2 z-[4] rounded-sm bg-warn-soft text-warn border border-warn/40 px-1 text-[length:calc(11px*var(--ts))] font-semibold leading-[12px] whitespace-nowrap cursor-help" style={{ left: pos(it.stopCol) }}>
                   {ko ? `+${it.hidden}개 단원 안 들어감` : `+${it.hidden} ${it.hidden === 1 ? 'unit doesn’t' : 'units don’t'} fit`}
                 </span>
               )}
@@ -708,7 +712,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
               {(pls.length > 1 || pl.term !== 'year') && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
             </>
             return canEdit
-              ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${TERM_LABEL[pl.term].en}: ${ko ? '눌러서 제안 길이로 되돌리기' : 'click to reset it to the suggested lengths'}`}
+              ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${ko ? TERM_LABEL[pl.term].ko : TERM_LABEL[pl.term].en}: ${ko ? '눌러서 제안 길이로 되돌리기' : 'click to reset it to the suggested lengths'}`}
                   className={`min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
               : <div key={pl.id} title={labelOf(pl)} className="min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5">{inner}</div>
           })}
@@ -759,21 +763,19 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Class stepper, the other classes, zoom and year */}
+      {/* The class (its pills, or ← →), the other classes, zoom and year */}
       <div className="flex items-center gap-x-3 gap-y-2 flex-wrap">
-        <button onClick={() => step(-1)} className={btn} aria-label={ko ? '이전 반' : 'Previous class'}><ChevronLeft size={14} /></button>
         <h2 className="font-display text-[length:calc(26px*var(--ts))] leading-none text-ink inline-flex items-center gap-2 m-0 min-w-[150px]">
           <span className="w-2.5 h-2.5 rounded-full" style={{ background: classDot(cls as any) }} />{cls}
         </h2>
-        <button onClick={() => step(1)} className={btn} aria-label={ko ? '다음 반' : 'Next class'}><ChevronRight size={14} /></button>
-        {saving && <Loader2 size={13} className="animate-spin text-ink-3" />}
-        <div className="flex gap-1 flex-wrap">
+        <div role="group" aria-label={ko ? '반' : 'Class'} title={ko ? '← → 키로도 반을 바꿀 수 있습니다' : 'The ← → keys switch class too'} className="flex gap-1 flex-wrap">
           {PLACED_ENGLISH_CLASSES.map(c => (
             <button key={c} onClick={() => setCls(c)} aria-pressed={cls === c} className={`h-7 px-2 rounded-full inline-flex items-center gap-1.5 text-[length:calc(12px*var(--ts))] ${cls === c ? 'bg-ink text-paper' : 'border border-rule-2 text-ink-2 hover:text-ink'}`}>
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: classDot(c as any) }} />{c}
             </button>
           ))}
         </div>
+        {saving && <Loader2 size={13} className="animate-spin text-ink-3" aria-label={ko ? '저장 중' : 'Saving'} />}
         {!canEdit && <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{ko ? '보기 전용' : 'Read only'}</span>}
         <span className="flex-1" />
         <label className="inline-flex items-center gap-1.5 text-[length:calc(12.5px*var(--ts))] text-ink-2 cursor-pointer select-none">
@@ -823,7 +825,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     <div role="row" className="grid border-b border-rule" style={{ gridTemplateColumns: COLS, minHeight: tall(r) ? TALL_ROW : hasAim(r) ? 58 : 48 }}>
                       {/* One label column: the subject as a small heading over the line's books. */}
                       <div role="cell" className="px-2 py-1 flex flex-col justify-center min-w-0">
-                        <span className="px-1.5 text-[length:calc(10.5px*var(--ts))] uppercase tracking-wide text-ink-3 leading-tight">{ownLine(r) ? MY_UNITS : ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</span>
+                        <span className="px-1.5 text-[length:calc(11px*var(--ts))] uppercase tracking-wide text-ink-3 leading-tight">{ownLine(r) ? MY_UNITS : ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</span>
                         {names(r)}
                       </div>
                       <div role="cell" className="relative">{lane(r)}</div>
@@ -860,7 +862,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       <p className="shrink-0 text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-relaxed max-w-[75ch]">
         {ko ? '같은 줄의 교재는 앞 교재가 끝나는 곳에서 이어집니다. 끄는 동안 점선 테두리 = 제안 길이 · 한 해 보기에서 파닉스는 단원군별로, 봄·가을 보기에서는 패턴별로 · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주와 교재 시작 전 주 · 세로 점선 = 레벨 테스트 · 굵은 점선 = 목표일.' : 'Books on one line follow on: each starts where the one before it ends. While you drag a book, a dashed outline shows its suggested length. In Year view phonics is drawn by section (Spring or Fall shows every pattern). Striped = review weeks. Grey hatching = holiday weeks, and weeks before the curriculum starts (Settings). Vertical dashes = level tests, tagged with the unit each book is on; a heavier dashed line = a book’s aim date.'}
         {canEdit
-          ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 한 해 보기에서 파닉스 단원군 끝 선을 끌면 그 단원군 전체가 고르게 늘거나 줄어듭니다(단원이 반 주가 될 수 있음). 단원을 끌면 그 단원만 옮겨집니다. 단원을 누르면 자세한 내용과 복습 주를 볼 수 있습니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. In Year view, the line after a phonics section stretches the whole section evenly (its units may become half weeks). Drag a unit to move just that unit. Click a unit to see its details and add a review week after it; click a review block to change or remove it.')
+          ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 한 해 보기에서 파닉스 단원군 끝 선을 끌면 그 단원군 전체가 고르게 늘거나 줄어듭니다(단원이 반 주가 될 수 있음). 단원을 끌면 그 단원만 옮겨집니다. 단원을 누르면 자세한 내용과 복습 주를 볼 수 있습니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. In Year view, the line after a phonics section stretches the whole section evenly (its units may become half weeks). Drag a unit to move just that unit. Click a unit to see its details and add a review week after it; click a review block to change it or take it off.')
           : (ko ? ' 이 반의 담임 선생님과 관리자만 바꿀 수 있습니다.' : ' Only this class’s teacher, admin and head teachers change this plan.')}
       </p>
 
@@ -897,9 +899,9 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
             style={{ left: Math.max(8, Math.min(rvPop.x - 140, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 290)), top: Math.min(rvPop.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150) }}>
             <p className="m-0 text-[length:calc(12.5px*var(--ts))] text-ink">{ko ? '이 단원 뒤 복습:' : 'Review after'} <b>{rvPop.label}</b></p>
             <div className="flex gap-1.5 flex-wrap">{opt(0, ko ? '없음' : 'None')}{opt(0.5, ko ? '½주' : '½ wk')}{opt(1, ko ? '1주' : '1 wk')}{opt(2, ko ? '2주' : '2 wk')}</div>
-            {rvPop.now > 0 && <button onClick={() => setReview([{ id: rvPop.rowId, review_weeks: 0 }], `${name} · ${pl.english_class} G${pl.grade}`, pl)} className="self-start inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline"><Trash2 size={12} />{ko ? '이 복습 지우기' : 'Remove this review block'}</button>}
+            {rvPop.now > 0 && <button onClick={() => setReview([{ id: rvPop.rowId, review_weeks: 0 }], `${name} · ${pl.english_class} G${pl.grade}`, pl)} className="self-start inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline"><Trash2 size={12} />{ko ? '이 복습 빼기' : 'Take this review off the plan'}</button>}
             {ends.length > 0 && <button onClick={() => setReview(ends.map(id => ({ id, review_weeks: allSet ? 0 : 1 })), `${name} · ${pl.english_class} G${pl.grade}`, pl)} className="self-start text-[length:calc(12px*var(--ts))] text-accent hover:underline">
-              {allSet ? (ko ? '모든 단원군 뒤 복습 지우기' : `Take out the review after every section (${ends.length})`) : (ko ? `모든 단원군 뒤에 복습 1주 (${ends.length})` : `1 wk review after every section (${ends.length})`)}
+              {allSet ? (ko ? `모든 단원군 뒤 복습 빼기 (${ends.length})` : `Take off the review after every section (${ends.length})`) : (ko ? `모든 단원군 뒤에 복습 1주 (${ends.length})` : `1 wk review after every section (${ends.length})`)}
             </button>}
           </div>
         )

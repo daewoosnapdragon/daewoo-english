@@ -64,7 +64,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
     if (busy) return
     setBusy(true)
     const before = snap()
-    if (!fail(await setReviewWeeks([{ id: last.id, review_weeks: wk }], label))) { await p.reload(); undo(before, ko ? '복습 주를 저장했습니다' : 'Review weeks saved', 'review weeks') }
+    if (!fail(await setReviewWeeks([{ id: last.id, review_weeks: wk }], label))) { await p.reload(); undo(before, ko ? `${bookLabel}: 복습 주를 저장했습니다` : `${bookLabel}: review weeks saved`, 'review weeks') }
     setBusy(false)
   }
   const dropBtn = (ids: string[], what: string, text: string, done: string, ask?: { title: string; message: string }) => (
@@ -200,7 +200,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
       <div className="mt-3 flex flex-wrap gap-1">{codes.map(c => { const s = standardInfo(c); return <span key={c} title={standardTitle(c)} className="text-[length:calc(11.5px*var(--ts))] px-1.5 py-0.5 rounded border border-rule text-ink-2 cursor-help">{s.code}{s.plain ? ` · ${s.plain}` : ''}</span> })}</div>
     )}
     {files.length > 0 && (
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">{files.map(f => <li key={f.id}><a href={f.url} target="_blank" rel="noreferrer" className="text-[length:calc(12.5px*var(--ts))] text-accent inline-flex items-center gap-1 hover:underline"><ExternalLink size={11} />{f.name || 'File'}</a></li>)}</ul>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">{files.map(f => <li key={f.id}><a href={f.url} target="_blank" rel="noreferrer" className="text-[length:calc(12.5px*var(--ts))] text-accent inline-flex items-center gap-1 hover:underline"><ExternalLink size={11} />{f.name || (ko ? '파일' : 'File')}</a></li>)}</ul>
     )}
     {tapArea && <div className="mt-3">{tapArea}</div>}
     {canEdit && (

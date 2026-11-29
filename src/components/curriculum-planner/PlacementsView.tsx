@@ -20,7 +20,7 @@ import { classFlags, conflictText, findConflicts, flagLines } from '@/lib/classC
 // ─── Books by class: every class's books at a glance (everyone edits) ────────────────
 // One grid for the year: a row per level, a column per grade, each book as a
 // chip. Assigning a book is a book and a term; its units are paced on Class
-// plans. + Place opens the book ladder (last year, next, jump 2 and the
+// plans. + Place opens the book ladder (last year, the next step, 2 steps up and the
 // classes either side). Copy brings another grade's books over. A chip
 // that clashes with the classes either side or last year is flagged in amber,
 // and the reasons are written out under the class's row (the screen is shared
@@ -151,7 +151,7 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
     const sub = se?.kind === 'anthology' ? (mods || (ko ? '모듈 아직 없음' : 'no modules yet')) : book && levelShort(book.level_number) !== book.level_number ? book.level_number : ''
     return (
       <button key={pl.id} onClick={() => { setOpen(on ? null : pl.id); setPlacing(null); setCopying(null) }}
-        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : fl.length ? 'border-warn bg-surface' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${TERM_LABEL[pl.term].en}${whyLines.length ? `\n${whyLines.join('\n')}` : ''}`}>
+        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : fl.length ? 'border-warn bg-surface' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${ko ? TERM_LABEL[pl.term].ko : TERM_LABEL[pl.term].en}${whyLines.length ? `\n${whyLines.join('\n')}` : ''}`}>
         <span className="font-display text-[length:calc(15px*var(--ts))] leading-none shrink-0" style={{ color }}>{levelShort(book?.level_number) || '·'}</span>
         {/* One line, so every chip is the same height and a subject's books stay level across the grades. */}
         <span className="min-w-0 flex-1 truncate text-[length:calc(11.5px*var(--ts))]">
@@ -346,7 +346,7 @@ export function CopyForm({ p, ko, me, years, to, fail, onDone }: { p: Planner; k
     <div className="flex items-end gap-3 flex-wrap">
       <span className="text-[length:calc(12.5px*var(--ts))] text-ink-2 pb-2">{ko ? '복사 원본:' : 'Copy the books of'}</span>
       <select value={from.english_class} onChange={e => setFrom({ ...from, english_class: e.target.value })} className={sel}>{PLACED_ENGLISH_CLASSES.map(c => <option key={c} value={c}>{c}</option>)}</select>
-      <select value={from.grade} onChange={e => setFrom({ ...from, grade: Number(e.target.value) })} className={sel}>{GRADES.map(g => <option key={g} value={g}>Grade {g}</option>)}</select>
+      <select value={from.grade} onChange={e => setFrom({ ...from, grade: Number(e.target.value) })} className={sel}>{GRADES.map(g => <option key={g} value={g}>{ko ? `${g}학년` : `Grade ${g}`}</option>)}</select>
       <select value={from.academic_year} onChange={e => setFrom({ ...from, academic_year: e.target.value })} className={sel}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>
       <span className="text-[length:calc(12.5px*var(--ts))] text-ink-2 pb-2">{ko ? `→ ${to.english_class} ${to.grade}학년` : `into ${to.english_class} Grade ${to.grade}`} <span className="text-ink-3">({n} {ko ? '개' : n === 1 ? 'book' : 'books'}{same ? (ko ? ', 같은 곳' : ', the same place') : ''})</span></span>
       <span className="flex-1" />

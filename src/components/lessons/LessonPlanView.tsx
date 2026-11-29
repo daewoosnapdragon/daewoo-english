@@ -873,7 +873,7 @@ function ParentCalendarView() {
         for (const l of written) { await rememberLine(unit.id, l, seen, `${book.name} · ${unit.name}`, fromLessons); seen = [...seen, { text: l }]; fromLessons = false }
       })()
       if (written.length) setOwnLines(m => ({ ...m, [unit.id]: [...(m[unit.id] || []), ...written.map(text => ({ text, ccss: [], wida: [] }))] }))
-      showToast(`Added ${unit.name} to ${toastDay(date)}`, { action: { label: 'Undo', onClick: () => takeOffRow(cls, grade, token, { added: after.objective, before: before.objective }) } })
+      showToast(`Added ${unit.name} to ${toastDay(date)}`, { tone: 'info', action: { label: 'Undo', onClick: () => takeOffRow(cls, grade, token, { added: after.objective, before: before.objective }) } })
     })
   }
   /** Takes a panel-added row off its day; Undo also puts the day's Students will back, unless it was changed since. */
@@ -892,6 +892,8 @@ function ParentCalendarView() {
       if (notSaved(date, w)) return
       if (putDay(cls, grade, date, after)) shiftAdded(date, index)
       logActivity('saved', `Lesson plans · ${cls} · Grade ${grade}: took a unit off ${date}`, { key: `lessons|${cls}|${grade}` })
+      // Only Undo passes `objective`; the row's own × needs no message.
+      if (objective) showToast(`Undone: ${toastDay(date)} is back as it was`, { tone: 'info' })
     })
   }
 

@@ -6,9 +6,10 @@ import { bookTone, colorHex, shownBookName, splitUnitTitle, type CurriculumUnit 
 import { TERM_LABEL, groupByModule, masterRows, sectionKey, type Term } from '@/lib/curriculumPacing'
 import { moduleGroups } from '@/lib/yearPlan'
 import { hasSections } from '@/lib/classPlan'
-import { MY_UNITS, addOwnBook, deleteOwnUnit, dropPacingMany, offerPacingUndo, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
+import { MY_UNITS, addOwnBook, addOwnUnit, deleteOwnUnit, dropPacingMany, offerPacingUndo, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
 import { useApp } from '@/lib/context'
 import type { Planner } from './usePlanner'
+import OwnUnitForm, { type OwnUnitDraft } from './OwnUnitForm'
 import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react'
 
 // ─── Class plans: the sidebar ────────────────────────────────────
@@ -20,20 +21,24 @@ import { ChevronDown, ChevronRight, Loader2, Plus, Trash2 } from 'lucide-react'
 // section; modules start folded except the one the class is in (else the first
 // with units not on the plan). The Add / Take off button shows only once
 // something is ticked or unticked, and says both ("Add 3 · Take off 2"); the toast after
-// a Save has Undo. "+ Add a book" makes a book of the teacher's
-// own (a novel, a workbook) with its parts and assigns it to this class. A unit
-// of the class's My units book has a delete button (it asks first).
+// a Save has Undo. "+ My own unit" adds one made-up unit to the class's My units
+// book (the same small form as Lesson Plans' month panel); "+ Add a book with
+// parts" makes a book of the teacher's own (a novel, a workbook) with its parts
+// for this class. A unit of the class's My units book has a delete button (it asks first).
 
 export const SIDEBAR_GRADE_KEY = 'classplan-sidebar-grade'
 const TERM_TAG: Record<Term, { en: string; ko: string }> = { spring: { en: 'Spring', ko: '봄' }, fall: { en: 'Fall', ko: '가을' }, year: { en: 'Year', ko: '한 해' } }
 const KINDS: OwnBookDraft['kind'][] = ['Novel study', 'Reading', 'Grammar', 'Phonics', 'Speaking', 'Writing', 'Other']
 const field = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink w-full'
+// Primary: the accent, as on Books by class, the ladder and Lesson Plans. Secondary: bordered.
+const btnP = 'h-8 px-2.5 rounded bg-accent text-white font-semibold hover:bg-accent-hover text-[length:calc(12.5px*var(--ts))] disabled:opacity-50 inline-flex items-center justify-center gap-1.5'
+const btnS = 'h-8 px-2.5 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink inline-flex items-center gap-1'
 
 /** `anchors`: where the class is in each book (by placement id), so the module it is in starts open. */
 interface Props { p: Planner; cls: string; year: string; grade: number; onGrade: (g: number) => void; canEdit: boolean; ko: boolean; me: string; fail: (e: string | null) => boolean; anchors?: Map<string, { unitId: string }> }
 
 export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko, me, fail, anchors }: Props) {
-  const { currentTeacher, confirmDialog, showToast } = useApp()
+  const { currentTeacher, confirmDialog, showToast, semesters } = useApp()
   const isAdmin = currentTeacher?.role === 'admin'
   const [ticked, setTicked] = useState<Set<string>>(new Set())    // units not on the plan, ticked to add
   const [untick, setUntick] = useState<Set<string>>(new Set())    // units on the plan, unticked to take off
@@ -42,13 +47,13 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   // The module each book opens on, worked out once per class, grade, year and anchor, so adding units does not move it.
   const defaultOpen = useRef(new Map<string, string>())
   const [busy, setBusy] = useState(false)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<'unit' | 'book' | null>(null)   // which of the two forms is open
   const [target, setTarget] = useState<{ cls: string; grade: number; year: string } | null>(null)   // where the open form saves, fixed when it opened
   const [draft, setDraft] = useState<OwnBookDraft>({ title: '', kind: 'Novel study', term: 'spring', parts: '' })
 
   useEffect(() => { setTicked(new Set()); setUntick(new Set()) }, [cls, year, grade])
   useEffect(() => {
-    if (target && (target.cls !== cls || target.year !== year)) { setAdding(false); setTarget(null); setDraft(d => ({ title: '', kind: d.kind, term: d.term, parts: '' })) }
+    if (target && (target.cls !== cls || target.year !== year)) { setAdding(null); setTarget(null); setDraft(d => ({ title: '', kind: d.kind, term: d.term, parts: '' })) }
   }, [cls, year, target])
 
   const pls = useMemo(() => p.placements.filter(x => x.english_class === cls && x.grade === grade && x.academic_year === year && x.is_master), [p.placements, cls, grade, year])
@@ -97,8 +102,8 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
       await p.reload()
       setTicked(new Set()); setUntick(new Set())
       offerPacingUndo({
-        message: ko ? `계획을 저장했습니다 (${[nAdd ? `${nAdd}개 추가` : '', nOff ? `${nOff}개 뺌` : ''].filter(Boolean).join(' · ')})`
-          : [nAdd ? `Added ${nAdd} ${nAdd === 1 ? 'unit' : 'units'}` : '', nOff ? `${nAdd ? 'took' : 'Took'} ${nOff} off the plan` : ''].filter(Boolean).join(' · '),
+        message: ko ? [nAdd ? `${nAdd}개 단원을 계획에 추가했습니다` : '', nOff ? `${nOff}개를 계획에서 뺐습니다` : ''].filter(Boolean).join(' · ')
+          : [nAdd ? `Added ${nAdd} ${nAdd === 1 ? 'unit' : 'units'} to the plan` : '', nOff ? `${nAdd ? 'took' : 'Took'} ${nOff} off the plan` : ''].filter(Boolean).join(' · '),
         snap, label: `the sidebar's Save · ${cls} G${grade}`, ko, showToast, reload: p.reload,
       })
     } finally { setBusy(false) }
@@ -113,9 +118,24 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
       if (fail(r.error)) return
       await p.reload()
       setDraft({ title: '', kind: draft.kind, term: draft.term, parts: '' })
-      setAdding(false); setTarget(null)
+      setAdding(null); setTarget(null)
       if (r.placementId) setClosed(s => { const n = new Set(s); n.delete(r.placementId!); return n })
     } finally { setBusy(false) }
+  }
+
+  // + My own unit: one made-up unit at the end of the class's My units book (made the first time), as on Lesson Plans.
+  const saveUnit = async (d: OwnUnitDraft): Promise<string | null> => {
+    if (!target) return null
+    if (!me) return ko ? '로그인한 뒤 단원을 추가하세요' : 'Sign in to add a unit'
+    const tgt = target, t = new Date()
+    const r = await addOwnUnit(d, { english_class: tgt.cls, grade: tgt.grade, academic_year: tgt.year, monthFirst: `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-01` }, me,
+      { placements: p.placements, books: p.books, series: p.series, pacing: p.pacing, units: p.units, semesters })
+    if (r.error) return r.error
+    // Waits for the reload so a second unit finds the My units book rather than making another.
+    await p.reload()
+    if (r.placementId) setClosed(s => { const n = new Set(s); n.delete(r.placementId!); return n })
+    showToast(ko ? `${MY_UNITS}에 ${d.name}을(를) 추가했습니다` : `Added ${d.name} to ${MY_UNITS}`, { tone: 'info' })
+    return null
   }
 
   // One of the teacher's own units: asked, then deleted (its plan rows go; lesson plans already written keep their words).
@@ -142,7 +162,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     return (
       <label key={u.id} className={`group flex items-center gap-2 px-2 py-1 ${indent ? 'pl-6' : ''} ${!canEdit ? 'opacity-50' : 'cursor-pointer hover:bg-paper'}`} title={placed ? (untick.has(u.id) ? (ko ? '저장하면 계획에서 빠집니다' : 'Comes off the plan when you save') : (ko ? '계획에 있습니다 · 체크를 풀면 뺍니다' : 'On the plan · untick to take it off')) : u.title}>
         <input type="checkbox" checked={isOn(u.id, placed)} disabled={!canEdit} onChange={() => toggle(u.id, placed)} />
-        {t.badge.length <= 8 && t.badge ? <span className="text-[length:calc(10.5px*var(--ts))] font-mono tabular-nums text-ink-3 whitespace-nowrap w-[5.2em] shrink-0">{t.badge}</span> : null}
+        {t.badge.length <= 8 && t.badge ? <span className="text-[length:calc(11px*var(--ts))] font-mono tabular-nums text-ink-3 whitespace-nowrap w-[5.2em] shrink-0">{t.badge}</span> : null}
         <span className={`text-[length:calc(12px*var(--ts))] truncate ${ownPl && canEdit ? 'min-w-0 flex-1' : ''} ${placed && untick.has(u.id) ? 'line-through text-ink-3' : placed ? 'text-ink font-medium' : 'text-ink'}`}>{t.name}</span>
         {ownPl && canEdit && (
           <button type="button" aria-label={ko ? `${name} 삭제` : `Delete ${name}`} title={ko ? `${name} 삭제` : `Delete ${name}`} disabled={busy}
@@ -165,7 +185,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
         {pls.length === 0 && (
           <p className="m-0 p-3 text-[length:calc(12px*var(--ts))] text-ink-3">
             {ko ? `${grade}학년 교재가 아직 없습니다.` : `No books for G${grade} yet.`}
-            {isAdmin && <>{' '}{ko ? '“반별 교재”에서 배정하세요.' : 'Assign them on Books by class.'}</>}
+            {isAdmin && <>{' '}{ko ? '“반별 교재”에서 배치하세요.' : 'Place them on Books by class.'}</>}
           </p>
         )}
         {pls.map(pl => {
@@ -224,31 +244,37 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
         <div className="border-t border-rule p-2 flex flex-col gap-2">
           {pls.length > 0 && !count && !offCount && <p className="m-0 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '단원에 체크하면 계획에 추가하고, 체크를 풀면 계획에서 뺍니다.' : 'Tick units to add them, untick to take them off.'}</p>}
           {pls.length > 0 && (count > 0 || offCount > 0) && (
-            <button onClick={save} disabled={(!count && !offCount) || busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
+            <button onClick={save} disabled={(!count && !offCount) || busy} className={btnP}>
               {busy && <Loader2 size={13} className="animate-spin" />}
               {ko
                 ? (offCount && count ? `${count}개 추가 · ${offCount}개 빼기` : offCount ? `계획에서 ${offCount}개 단원 빼기` : `계획에 ${count}개 단원 추가`)
                 : offCount && count ? `Add ${count} · Take off ${offCount}` : offCount ? `Take ${offCount} ${offCount === 1 ? 'unit' : 'units'} off the plan` : `Add ${count} ${count === 1 ? 'unit' : 'units'} to the plan`}
             </button>
           )}
-          {!adding
-            ? <button onClick={() => { setTarget({ cls, grade, year }); setAdding(true) }} className="h-8 px-2 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink inline-flex items-center justify-center gap-1"><Plus size={13} />{ko ? '책 추가' : 'Add a book'}</button>
-            : (
-              <div className="flex flex-col gap-1.5">
-                {target && <p className="m-0 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink-2">{ko ? `${target.cls} ${target.grade}학년 · ${target.year}에 추가` : `Adds to ${target.cls} G${target.grade} · ${target.year}`}</p>}
-                <input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder={ko ? '제목' : 'Title'} aria-label={ko ? '제목' : 'Title'} className={field} />
-                <select value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value as OwnBookDraft['kind'] })} aria-label={ko ? '종류' : 'Kind'} className={field}>{KINDS.map(k => <option key={k} value={k}>{k}</option>)}</select>
-                <select value={draft.term} onChange={e => setDraft({ ...draft, term: e.target.value as Term })} aria-label={ko ? '학기' : 'Term'} className={field}>
-                  {(['spring', 'fall', 'year'] as Term[]).map(t => <option key={t} value={t}>{ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en}</option>)}
-                </select>
-                <textarea value={draft.parts} onChange={e => setDraft({ ...draft, parts: e.target.value })} rows={5} aria-label={ko ? '단원' : 'Parts'} placeholder="Week 1 · Ch 1 Pack, 2 Watch" className="px-2 py-1 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink w-full" />
-                <p className="m-0 text-[length:calc(11px*var(--ts))] text-ink-3">{ko ? '한 줄에 한 단원.' : 'One part per line.'}</p>
-                <div className="flex gap-1.5">
-                  <button onClick={saveBook} disabled={busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center gap-1.5">{busy && <Loader2 size={13} className="animate-spin" />}{ko ? '저장' : 'Save'}</button>
-                  <button onClick={() => { setAdding(false); setTarget(null) }} disabled={busy} className="h-8 px-2.5 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink">{ko ? '취소' : 'Cancel'}</button>
-                </div>
+          {adding === 'unit' ? (
+            <OwnUnitForm ko={ko} onAdd={saveUnit} onClose={() => { setAdding(null); setTarget(null) }}
+              heading={target ? (ko ? `${target.cls} ${target.grade}학년 · ${target.year}에 추가` : `Adds to ${target.cls} G${target.grade} · ${target.year}`) : undefined} />
+          ) : adding === 'book' ? (
+            <div className="flex flex-col gap-1.5">
+              {target && <p className="m-0 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink-2">{ko ? `${target.cls} ${target.grade}학년 · ${target.year}에 추가` : `Adds to ${target.cls} G${target.grade} · ${target.year}`}</p>}
+              <input value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder={ko ? '제목' : 'Title'} aria-label={ko ? '제목' : 'Title'} className={field} autoFocus />
+              <select value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value as OwnBookDraft['kind'] })} aria-label={ko ? '종류' : 'Kind'} className={field}>{KINDS.map(k => <option key={k} value={k}>{k}</option>)}</select>
+              <select value={draft.term} onChange={e => setDraft({ ...draft, term: e.target.value as Term })} aria-label={ko ? '학기' : 'Term'} className={field}>
+                {(['spring', 'fall', 'year'] as Term[]).map(t => <option key={t} value={t}>{ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en}</option>)}
+              </select>
+              <textarea value={draft.parts} onChange={e => setDraft({ ...draft, parts: e.target.value })} rows={5} aria-label={ko ? '단원' : 'Parts'} placeholder="Week 1 · Ch 1 Pack, 2 Watch" className="px-2 py-1 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink w-full" />
+              <p className="m-0 text-[length:calc(11px*var(--ts))] text-ink-3">{ko ? '한 줄에 한 단원.' : 'One part per line.'}</p>
+              <div className="flex gap-1.5">
+                <button onClick={saveBook} disabled={busy} className={btnP}>{busy && <Loader2 size={13} className="animate-spin" />}{ko ? '저장' : 'Save'}</button>
+                <button onClick={() => { setAdding(null); setTarget(null) }} disabled={busy} className={btnS}>{ko ? '취소' : 'Cancel'}</button>
               </div>
-            )}
+            </div>
+          ) : (
+            <>
+              <button onClick={() => { setTarget({ cls, grade, year }); setAdding('unit') }} className={`${btnS} justify-center`}><Plus size={13} aria-hidden />{ko ? '나만의 단원' : 'My own unit'}</button>
+              <button onClick={() => { setTarget({ cls, grade, year }); setAdding('book') }} className={`${btnS} justify-center`}><Plus size={13} aria-hidden />{ko ? '단원이 있는 책 추가' : 'Add a book with parts'}</button>
+            </>
+          )}
         </div>
       )}
     </aside>
