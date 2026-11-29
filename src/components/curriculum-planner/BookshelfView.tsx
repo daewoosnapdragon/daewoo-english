@@ -8,6 +8,7 @@ import { BOOK_COLORS, BOOK_STATUS_LABEL, RESOURCE_KINDS, SERIES_KIND_LABEL, STRA
 import { addResource, appendDraft, deleteBook, deleteLesson, deleteObjective, deleteResource, deleteSeries, deleteSkill, deleteUnit, fetchCatalogue, reorder, saveBook, saveLesson, saveObjective, saveSeries, saveSkill, saveUnit, type BookDraft, type Catalogue, type LessonDraft, type UnitDraft } from '@/lib/curriculumData'
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, Copy, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Sparkles, Tag, Trash2, X } from 'lucide-react'
 import { needsUpdate } from '@/lib/dbUpdate'
+import { compareLevels } from '@/lib/bookLadder'
 import BookUpdateView from './BookUpdateView'
 
 // ─── Bookshelf ───────────────────────────────────────────────────
@@ -75,7 +76,7 @@ export default function BookshelfView() {
   const visible = c.books.filter(b => showRetired || b.status !== 'retired')
   const groups = STRANDS.map(strand => ({
     strand,
-    series: c.series.filter(s => s.strand === strand).map(s => ({ s, books: visible.filter(b => b.series_id === s.id).sort((a, b) => a.level_number.localeCompare(b.level_number, undefined, { numeric: true })) })).filter(g => g.books.length || adding),
+    series: c.series.filter(s => s.strand === strand).map(s => ({ s, books: visible.filter(b => b.series_id === s.id).sort((a, b) => compareLevels(s.name, a.level_number, b.level_number)) })).filter(g => g.books.length || adding),
   })).filter(g => g.series.length)
   const inUse = c.books.filter(b => b.status === 'confirmed').length
   const retired = c.books.length - inUse

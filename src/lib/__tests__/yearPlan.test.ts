@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { changedWeeks, columnOfTeaching, moveBoundary, moveUnits, nextBook, spreadEvenly, teachingAtColumn } from '../yearPlan'
-import type { CurriculumBook } from '../curriculumCore'
+import { changedWeeks, columnOfTeaching, moveBoundary, moveUnits, spreadEvenly, teachingAtColumn } from '../yearPlan'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -85,28 +84,12 @@ describe('what a drag changes', () => {
   })
 })
 
-describe('the next book', () => {
-  const b = (id: string, series_id: string, level_number: string, status: 'confirmed' | 'retired' = 'confirmed'): CurriculumBook =>
-    ({ id, series_id, level_number, title: '', status, drive_folder_url: '', notes: '', created_at: '', updated_at: '' })
-  const books = [b('sp3', 'sp', '3'), b('sp10', 'sp', '10'), b('sp2', 'sp', '2'), b('sp4', 'sp', '4', 'retired'), b('hih1', 'hih', '1')]
-  it('is the next level in the same series, in number order', () => {
-    expect(nextBook(books[2], books)?.id).toBe('sp3')
-    expect(nextBook(books[0], books)?.id).toBe('sp10')   // 4 is retired
-  })
-  it('is nothing after the last level', () => {
-    expect(nextBook(books[1], books)).toBeUndefined()
-    expect(nextBook(books[4], books)).toBeUndefined()
-  })
-})
-
 // ─── Meeting mode helpers ───
-import { fillYearWeeks, lastYearFor, levelForAll, levelTestDates, moduleGroups, pickLabel, suggestBook, unitAt, unitLabels, unitsInRange } from '../yearPlan'
+import { fillYearWeeks, lastYearFor, levelForAll, levelTestDates, moduleGroups, pickLabel, unitAt, unitLabels, unitsInRange } from '../yearPlan'
 import type { CurriculumPlacement } from '../curriculumPacing'
 
 const pl = (id: string, book_id: string, english_class: string, grade: number, academic_year: string, term: 'spring' | 'fall' | 'year', is_master = true): CurriculumPlacement =>
   ({ id, book_id, english_class, grade, academic_year, term, is_master, aim_date: null, created_by: null, created_at: '', updated_at: '' })
-const bk = (id: string, series_id: string, level_number: string): CurriculumBook =>
-  ({ id, series_id, level_number, title: '', status: 'confirmed', drive_folder_url: '', notes: '', created_at: '', updated_at: '' })
 
 describe('what the class used last year', () => {
   const pls = [
@@ -130,25 +113,6 @@ describe('what the class used last year', () => {
   })
   it('has nothing without a previous year', () => {
     expect(lastYearFor(pls, 'Daisy', 3, '', all).placements).toEqual([])
-  })
-})
-
-describe('the suggestion', () => {
-  const books = [bk('rrb1', 'rr', 'Basic 1'), bk('rrb2', 'rr', 'Basic 2'), bk('sp3', 'sp', '3'), bk('sp4', 'sp', '4')]
-  it('is the next level after the latest book of the grade below', () => {
-    expect(suggestBook(3, [pl('b', 'rrb1', 'Daisy', 2, '2026', 'spring'), pl('x', 'sp3', 'Daisy', 2, '2026', 'fall')], books)?.id).toBe('sp4')
-    expect(suggestBook(3, [pl('x', 'sp3', 'Daisy', 2, '2026', 'fall'), pl('y', 'rrb1', 'Daisy', 2, '2026', 'year')], books)?.id).toBe('sp4')
-  })
-  it('is the same book for a new grade 1', () => {
-    expect(suggestBook(1, [pl('c', 'sp3', 'Daisy', 1, '2026', 'year')], books)?.id).toBe('sp3')
-  })
-  it('keeps a one-book series, which runs on across grades', () => {
-    const sor = { ...books[0], id: 'sor', series_id: 'sor-series', level_number: 'Systematic Phonics' }
-    expect(suggestBook(2, [pl('c', 'sor', 'Daisy', 1, '2026', 'year')], [...books, sor])?.id).toBe('sor')
-  })
-  it('is nothing after the last level or with nothing last year', () => {
-    expect(suggestBook(2, [pl('c', 'sp4', 'Daisy', 1, '2026', 'year')], books)).toBeUndefined()
-    expect(suggestBook(2, [], books)).toBeUndefined()
   })
 })
 

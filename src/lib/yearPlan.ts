@@ -1,4 +1,4 @@
-import { splitUnitTitle, type CurriculumBook } from '@/lib/curriculumCore'
+import { splitUnitTitle } from '@/lib/curriculumCore'
 import { addDays, mondayOf, termDates, weekList, type CurriculumPlacement, type SemesterLike, type Term, type YearWeeks } from '@/lib/curriculumPacing'
 
 // ─── Year plan: the pure parts of dragging a book on the timeline ──────────
@@ -67,14 +67,6 @@ export function changedWeeks(rows: { id: string; sort_order: number; weeks: numb
     .map(({ id, weeks }) => ({ id, weeks }))
 }
 
-/** The next level in the same series (by level number, retired books skipped), or nothing after the last. */
-export function nextBook(book: CurriculumBook, books: CurriculumBook[]): CurriculumBook | undefined {
-  const same = books.filter(b => b.series_id === book.series_id && (b.status !== 'retired' || b.id === book.id))
-    .sort((a, b) => a.level_number.localeCompare(b.level_number, undefined, { numeric: true }))
-  const i = same.findIndex(b => b.id === book.id)
-  return i >= 0 ? same.slice(i + 1).find(b => b.status !== 'retired') : undefined
-}
-
 // ─── Meeting mode ───────────────────────────────────────────────
 // Classes move up a grade in March: this year's Daisy G3 is last year's
 // Daisy G2, and new G1s arrive. The plan follows the class, not students.
@@ -88,15 +80,6 @@ export function lastYearFor(placements: CurriculumPlacement[], cls: string, grad
   const out = placements.filter(p => p.is_master && p.english_class === cls && p.grade === g && p.academic_year === prevYear && inStrand(p))
     .sort((a, b) => TERM_ORDER.indexOf(a.term) - TERM_ORDER.indexOf(b.term))
   return { grade: g, placements: out }
-}
-
-/** What to offer: for a new G1 the book last year's G1 used, else the next level after the latest of last year's books (fall, then year, then spring); a series with only one book (Science of Reading) runs on, so it is offered again. */
-export function suggestBook(grade: number, last: CurriculumPlacement[], books: CurriculumBook[]): CurriculumBook | undefined {
-  const latest = [...last].sort((a, b) => TERM_ORDER.indexOf(b.term) - TERM_ORDER.indexOf(a.term))[0]
-  const book = latest ? books.find(b => b.id === latest.book_id) : undefined
-  if (!book) return undefined
-  if (grade === 1) return book
-  return nextBook(book, books) || (books.some(b => b.series_id === book.series_id && b.id !== book.id) ? undefined : book)
 }
 
 const SPRING_WEEKS = 20, FALL_WEEKS = 18
