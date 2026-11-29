@@ -8,7 +8,7 @@ import { classDot, getKSTDateString } from '@/lib/utils'
 import { STRANDS, STRAND_LABEL, bookName, bookTone, isOwnSeries, shownBookName, splitUnitTitle, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
 import { TERM_LABEL, academicYears, addDays, aimWeek, mondayOf, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { schoolWeekLabels } from '@/lib/classDrift'
-import { changedWeeks, classKey, columnOfTeaching, levelForAll, levelTestDates, moduleGroups, pickLabel, pullEnd, slideBar, snapDelta, teachingAtColumn, teachingAtColumnOpen, tradeBars, unitAt, unitLabels, type Grain } from '@/lib/yearPlan'
+import { changedWeeks, classKey, spreadEvenly, columnOfTeaching, levelForAll, levelTestDates, moduleGroups, pickLabel, pullEnd, slideBar, snapDelta, teachingAtColumn, teachingAtColumnOpen, tradeBars, unitAt, unitLabels, type Grain } from '@/lib/yearPlan'
 import { followOnStarts, hasSections, lineStop, monthLabelCols, othersOnBook, sectionRuns, sparseWeekCols, zoomWindow } from '@/lib/classPlan'
 import { MY_UNITS, offerPacingUndo, patchMasterRows, setReviewWeeks, takeBookOff } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
@@ -16,7 +16,7 @@ import { usePlanner } from './usePlanner'
 import { useClassDrift, type Hol } from './useClassDrift'
 import UnitPanel from './UnitPanel'
 import PlanSidebar, { SIDEBAR_GRADE_KEY } from './PlanSidebar'
-import { Loader2, RotateCcw, Trash2 } from 'lucide-react'
+import { Columns3, Loader2, RotateCcw, Trash2 } from 'lucide-react'
 
 // ─── Class plans: the one pacing screen ──────────────────────────────────
 // One class at a time (the class pills, or the ← → keys), every grade a section
@@ -753,6 +753,17 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     })
   }
 
+  /** The book's units spaced evenly over the length it has now (cut at the term end if it runs past it), from where the class is on;
+   *  whole weeks, an Into Reading story half weeks. Null when the book has no units to space. */
+  const evenWeeks = (pl: CurriculumPlacement): number[] | null => {
+    const dr = drawnOf(pl), n = dr.weeks.length
+    const lo = Math.min(anchorOf(pl)?.index ?? 0, n)
+    if (n - lo < 2) return null
+    const over = Math.max(0, dr.start + sumOf(dr.weeks) + sumOf(dr.reviews) - termEndOf(pl))
+    const step = seriesOf(bookOf(pl))?.kind === 'anthology' ? 0.5 : 1
+    const total = Math.max((n - lo) * step, sumOf(dr.weeks.slice(lo)) - over)
+    return [...dr.weeks.slice(0, lo), ...spreadEvenly(Math.floor(total / step + 1e-9) * step, n - lo, step)]
+  }
   /** Takes the whole book off this class's plan, after asking. Lesson plans already written keep their words. */
   const takeOff = async (pl: CurriculumPlacement) => {
     const name = labelOf(pl), own = isOwnSeries(seriesOf(bookOf(pl))?.name), n = rowsOf(pl.id).length
@@ -1005,6 +1016,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
         if (!pl) return null
         const rowsP = rowsOf(pl.id), suggested = suggestedWeeks(pl.id), same = changedWeeks(rowsP, suggested).length === 0
         const now = sumOf(rowsP.map(r => Math.max(0.5, Number(r.weeks) || 0)))
+        const even = evenWeeks(pl), isEven = !even || changedWeeks(rowsP, toSave(pl, even)).length === 0
         return (
           <div data-pop role="dialog" aria-label={labelOf(pl)} className="fixed z-[95] rounded border border-rule-2 bg-surface shadow-lg p-3 flex flex-col gap-2 w-[280px]"
             style={{ left: Math.max(8, Math.min(bookPop.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 290)), top: Math.min(bookPop.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 120) }}>
@@ -1014,6 +1026,9 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
             </p>
             <button disabled={same || saving} onClick={() => { setBookPop(null); void save(pl, suggested, 'reset to suggested lengths on the class plan') }}
               className={`${btn} self-start disabled:opacity-40`}><RotateCcw size={12} />{ko ? '제안 길이로 되돌리기' : 'Reset to suggested lengths'}</button>
+            <button disabled={isEven || saving} onClick={() => { setBookPop(null); if (even) void save(pl, toSave(pl, even), 'units spaced evenly on the class plan') }}
+              title={ko ? '책의 길이는 그대로, 단원마다 같은 주 수로 나눕니다' : 'Keeps the book’s length and gives every unit the same number of weeks'}
+              className={`${btn} self-start disabled:opacity-40`}><Columns3 size={12} aria-hidden />{ko ? '단원 길이 똑같이 나누기' : 'Space the units evenly'}</button>
             <div className="border-t border-rule pt-2">
               <button disabled={saving} onClick={() => { setBookPop(null); void takeOff(pl) }}
                 className={`${btnBase} border-rule-2 text-bad hover:bg-paper-2 self-start disabled:opacity-40`}><Trash2 size={12} aria-hidden />{ko ? '이 계획에서 빼기' : 'Take off this plan'}</button>
