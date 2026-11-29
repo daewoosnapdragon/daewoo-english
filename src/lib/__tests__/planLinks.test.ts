@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { addObjective, booksForLabel, classBooks, copiedRow, escapeHtml, linkedRow, matchUnits, stillNamesUnit, unitBank, withContent, type ClassBook } from '../planLinks'
+import { addObjective, booksForLabel, classBooks, copiedRow, escapeHtml, linkedRow, matchUnits, stillNamesUnit, unitBank, withContent, withUnitRow, type ClassBook } from '../planLinks'
 
 const semesters = [
   { academic_year: '2026', type: 'spring_1', start_date: '2026-03-02', end_date: '2026-07-17' },
@@ -96,5 +96,26 @@ describe('objective banks', () => {
     expect(addObjective('', 'retell the story')).toBe('retell the story')
     expect(addObjective('name the setting.', 'retell the story')).toBe('name the setting; retell the story')
     expect(addObjective('name the setting; retell the story', 'Retell the story')).toBe('name the setting; retell the story')
+  })
+})
+
+describe('withUnitRow', () => {
+  const book = shelf[0], unit = book.units.find(u => u.id === 'clo')!
+  it('appends after typed rows and leaves them as they are', () => {
+    const a = { label: 'Phonics', content: 'short a' }, b = { label: 'Writing', content: 'a letter' }
+    const day = { subjects: [a, b], objective: 'read a map', notes: 'bring crayons' }
+    const out = withUnitRow(day, book, unit, ['x', 'y'])
+    expect(out.subjects).toHaveLength(3)
+    expect(out.subjects[0]).toBe(a)
+    expect(out.subjects[1]).toBe(b)
+    expect(out.subjects[2]).toEqual({ label: 'Into Reading', content: 'Cloudette', unit_id: 'clo', placement_id: 'p1' })
+    expect(out.objective).toBe('read a map; x; y')
+    expect(out.notes).toBe('bring crayons')
+    expect(day.subjects).toHaveLength(2)
+  })
+  it('an empty day gets one row and the line', () => {
+    const out = withUnitRow({ subjects: [], objective: '', notes: '' }, book, unit, ['x'])
+    expect(out.subjects).toEqual([{ label: 'Into Reading', content: 'Cloudette', unit_id: 'clo', placement_id: 'p1' }])
+    expect(out.objective).toBe('x')
   })
 })

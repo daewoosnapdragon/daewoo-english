@@ -1,6 +1,6 @@
 import { BOOK_COLORS, bookName, splitUnitTitle, type CurriculumBook, type CurriculumLesson, type CurriculumObjective, type CurriculumResource, type CurriculumSeries, type CurriculumUnit } from '@/lib/curriculumCore'
 import { termDates, type CurriculumPacing, type CurriculumPlacement, type SemesterLike } from '@/lib/curriculumPacing'
-import type { SubjectRow } from '@/lib/lessonSync'
+import type { PlanDay, SubjectRow } from '@/lib/lessonSync'
 import { bareObjective } from '@/lib/curriculumWeek'
 
 // ─── Linking a day's row to the book ─────────────────────────────
@@ -134,6 +134,13 @@ export function withContent(row: SubjectRow, content: string, unitName: string |
 export function linkedRow(row: SubjectRow, book: ClassBook, unit: BookUnit): SubjectRow {
   const content = stillNamesUnit(row.content, unit.name) && row.content.trim() ? row.content : unit.name
   return { label: book.label, content, unit_id: unit.id, placement_id: book.placement_id }
+}
+
+/** The day with one more row for the unit at the end (rows already there kept as they are) and each line on its Students will. */
+export function withUnitRow(day: PlanDay, book: ClassBook, unit: BookUnit, lines: string[]): PlanDay {
+  let objective = day.objective
+  for (const l of lines) { const t = l.trim(); if (t) objective = addObjective(objective, t) }
+  return { ...day, subjects: [...day.subjects, linkedRow({ label: '', content: '' }, book, unit)], objective }
 }
 
 /** A row copied into another week: the words and the unit come along, the lesson does not, since next week is usually another lesson. */
