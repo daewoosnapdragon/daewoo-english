@@ -201,10 +201,12 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const [rvPop, setRvPop] = useState<{ plId: string; rowId: string; label: string; now: number; x: number; y: number } | null>(null)
   // A book's menu: opened from its name, it resets the book to its suggested lengths.
   const [bookPop, setBookPop] = useState<{ plId: string; x: number; y: number } | null>(null)
-  const anyPop = !!(rvPop || bookPop)
+  // A line whose books are all one series (Science of Reading levels): its one label opens this list of the books.
+  const [linePop, setLinePop] = useState<{ ids: string[]; x: number; y: number } | null>(null)
+  const anyPop = !!(rvPop || bookPop || linePop)
   useEffect(() => {
     if (!anyPop) return
-    const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement)?.closest?.('[data-pop]')) { setRvPop(null); setBookPop(null) } }
+    const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !(e.target as HTMLElement)?.closest?.('[data-pop]')) { setRvPop(null); setBookPop(null); setLinePop(null) } }
     window.addEventListener('keydown', close); window.addEventListener('pointerdown', close)
     return () => { window.removeEventListener('keydown', close); window.removeEventListener('pointerdown', close) }
   }, [anyPop])
@@ -795,27 +797,37 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const names = (r: Row) => {
     const pls = plsOf(r), starts = startsOn(r.grade, r.strand)
     const aims = pls.map(pl => { const a = aimOf(pl, starts.get(pl.id) ?? 0, spanOf(pl)); return a ? { pl, after: a.after } : null }).filter((x): x is { pl: CurriculumPlacement; after: number } => !!x)
-    // Three or more books on a line (Science of Reading levels 2–7): small chips that wrap, the series named once above them.
-    const many = pls.length > 2
-    const sameSeries = many && pls.every(pl => bookOf(pl)?.series_id === bookOf(pls[0])?.series_id)
-    const sameTerm = pls.every(pl => pl.term === pls[0].term)
-    const chipText = (pl: CurriculumPlacement) => sameSeries ? ((bookOf(pl)?.level_number || '').trim() || shortOf(pl)) : shortOf(pl)
+    // Several books of one series on a line (Science of Reading levels, Into Reading 1 and 2): one label with the series' name;
+    // clicking it lists the books, each opening its own menu.
+    const oneSeries = pls.length > 1 && pls.every(pl => bookOf(pl)?.series_id === bookOf(pls[0])?.series_id)
+    const bookChip = (pl: CurriculumPlacement) => {
+      const tone = bookTone(seriesOf(bookOf(pl))?.color), on = bookPop?.plId === pl.id
+      const inner = <>
+        <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: tone.alt, boxShadow: `inset 0 0 0 1px ${tone.text}` }} />
+        <span className="min-w-0 flex-1 line-clamp-2 break-words text-[length:calc(12.5px*var(--ts))] font-medium text-ink leading-tight">{pls.length > 1 ? shortOf(pl) : labelOf(pl)}</span>
+        {(pls.length > 1 || pl.term !== 'year') && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
+      </>
+      return canEdit
+        ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${ko ? TERM_LABEL[pl.term].ko : TERM_LABEL[pl.term].en}: ${ko ? '눌러서 길이를 되돌리거나 계획에서 빼기' : 'click to reset its lengths or take it off the plan'}`}
+            className={`min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
+        : <div key={pl.id} title={labelOf(pl)} className="min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5">{inner}</div>
+    }
+    const seriesLabel = () => {
+      const se = seriesOf(bookOf(pls[0])), tone = bookTone(se?.color), on = !!linePop && linePop.ids[0] === pls[0].id
+      const inner = <>
+        <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: tone.alt, boxShadow: `inset 0 0 0 1px ${tone.text}` }} />
+        <span className="min-w-0 flex-1 line-clamp-2 break-words text-[length:calc(12.5px*var(--ts))] font-medium text-ink leading-tight">{se?.name || '?'}</span>
+      </>
+      const title = pls.map(labelOf).join(' · ')
+      return canEdit
+        ? <button data-pop onClick={e => { const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(); setRvPop(null); setBookPop(null); setLinePop(on ? null : { ids: pls.map(x => x.id), x: rc.left, y: rc.bottom + 6 }) }} aria-expanded={on} title={title}
+            className={`min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
+        : <div title={title} className="min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5">{inner}</div>
+    }
     return (
       <div className="flex flex-col justify-center gap-0.5 min-w-0 w-full">
-        {sameSeries && <span className="truncate px-0.5 text-[length:calc(12px*var(--ts))] font-medium text-ink leading-tight" title={seriesOf(bookOf(pls[0]))?.name}>{seriesOf(bookOf(pls[0]))?.name}{sameTerm && pls[0].term !== 'year' ? ` · ${TERM_TAG[pls[0].term]}` : ''}</span>}
-        <div className={`flex items-center min-w-0 w-full ${many ? 'flex-wrap gap-1' : 'gap-1.5'}`}>
-          {pls.map(pl => {
-            const tone = bookTone(seriesOf(bookOf(pl))?.color), on = bookPop?.plId === pl.id
-            const inner = <>
-              <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: tone.alt, boxShadow: `inset 0 0 0 1px ${tone.text}` }} />
-              <span className={`min-w-0 ${many ? '' : 'flex-1 line-clamp-2'} break-words text-[length:calc(12.5px*var(--ts))] font-medium text-ink leading-tight tabular-nums`}>{many ? chipText(pl) : pls.length > 1 ? shortOf(pl) : labelOf(pl)}</span>
-              {(many ? !sameTerm : (pls.length > 1 || pl.term !== 'year')) && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
-            </>
-            return canEdit
-              ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${ko ? TERM_LABEL[pl.term].ko : TERM_LABEL[pl.term].en}: ${ko ? '눌러서 길이를 되돌리거나 계획에서 빼기' : 'click to reset its lengths or take it off the plan'}`}
-                  className={`${many ? 'shrink-0' : 'min-w-0 flex-1'} flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
-              : <div key={pl.id} title={labelOf(pl)} className={`${many ? 'shrink-0' : 'min-w-0 flex-1'} flex items-center gap-1.5 min-h-7 py-0.5 px-1.5`}>{inner}</div>
-          })}
+        <div className="flex items-center gap-1.5 min-w-0 w-full">
+          {oneSeries ? seriesLabel() : pls.map(bookChip)}
         </div>
         {aims.length > 0 && (
           <span className="truncate pl-1.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight" title={aims.map(a => `${labelOf(a.pl)}: ${fmtDay(a.pl.aim_date!)}`).join(' · ')}>
@@ -1020,6 +1032,18 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
           </div>
         )
       })()}
+      {linePop && (
+        <div data-pop role="menu" aria-label={ko ? '교재' : 'Books'} className="fixed z-[95] rounded border border-rule-2 bg-surface shadow-lg py-1 flex flex-col min-w-[220px]"
+          style={{ left: Math.max(8, Math.min(linePop.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 240)), top: linePop.y }}>
+          {linePop.ids.map(id => mine.find(x => x.id === id)).filter((x): x is CurriculumPlacement => !!x).map(pl => (
+            <button key={pl.id} role="menuitem" onClick={e => { const at = { x: linePop.x, y: linePop.y }; setLinePop(null); setBookPop({ plId: pl.id, x: at.x, y: at.y }); e.stopPropagation() }}
+              className="flex items-center gap-2 px-3 py-1.5 text-left text-[length:calc(12.5px*var(--ts))] text-ink hover:bg-paper-2">
+              <span className="min-w-0 flex-1 truncate">{labelOf(pl)}</span>
+              <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {bookPop && (() => {
         const pl = mine.find(x => x.id === bookPop.plId)
         if (!pl) return null
