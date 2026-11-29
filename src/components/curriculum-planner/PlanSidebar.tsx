@@ -233,11 +233,20 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
           const openByDefault = defaultOpen.current.get(dk)
           return (
             <div key={pl.id} className="border-b border-rule last:border-b-0" style={{ borderLeft: `4px solid ${colorHex(se?.color || 'slate')}` }}>
-              <button onClick={() => fold(pl.id)} aria-expanded={open} className="w-full flex items-center gap-1.5 px-2 py-1.5 text-left hover:bg-paper">
-                {open ? <ChevronDown size={13} className="text-ink-3 shrink-0" /> : <ChevronRight size={13} className="text-ink-3 shrink-0" />}
-                <span className="min-w-0 flex-1 truncate text-[length:calc(12.5px*var(--ts))] font-medium text-ink" title={shownBookName(b, se)}>{shownBookName(b, se)}</span>
-                <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2" style={{ color: tone.text }}>{ko ? TERM_TAG[pl.term].ko : TERM_TAG[pl.term].en}</span>
-              </button>
+              <div className="flex items-center gap-1.5 pl-2 hover:bg-paper">
+                {/* Tick all: the whole book on the plan (or off it) when you save. */}
+                {canEdit && us.length > 0 && (() => {
+                  const all = us.every(u => isOn(u.id, have.has(u.id))), some = us.some(u => isOn(u.id, have.has(u.id)))
+                  const name = shownBookName(b, se)
+                  return <input type="checkbox" checked={all} aria-label={ko ? `${name} 단원 모두 체크` : `Tick every unit of ${name}`} title={all ? (ko ? '모두 체크 풀기' : 'Untick all') : (ko ? '모두 체크' : 'Tick all')}
+                    ref={el => { if (el) el.indeterminate = some && !all }} onChange={() => setMany(us.map(u => ({ id: u.id, placed: have.has(u.id) })), !all)} />
+                })()}
+                <button onClick={() => fold(pl.id)} aria-expanded={open} className="min-w-0 flex-1 flex items-center gap-1.5 pr-2 py-1.5 text-left">
+                  {open ? <ChevronDown size={13} className="text-ink-3 shrink-0" /> : <ChevronRight size={13} className="text-ink-3 shrink-0" />}
+                  <span className="min-w-0 flex-1 truncate text-[length:calc(12.5px*var(--ts))] font-medium text-ink" title={shownBookName(b, se)}>{shownBookName(b, se)}</span>
+                  <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2" style={{ color: tone.text }}>{ko ? TERM_TAG[pl.term].ko : TERM_TAG[pl.term].en}</span>
+                </button>
+              </div>
               {open && (us.length === 0
                 ? <p className="m-0 px-3 pb-2 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '이 책에는 아직 단원이 없습니다.' : 'No units in this book yet.'}</p>
                 : grouped
@@ -266,7 +275,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
       </div>
       {canEdit && (
         <div className="border-t border-rule p-2 flex flex-col gap-2">
-          {pls.length > 0 && !count && !offCount && <p className="m-0 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '단원에 체크하면 계획에 추가하고, 체크를 풀면 계획에서 뺍니다.' : 'Tick units to add them, untick to take them off.'}</p>}
+          {pls.length > 0 && !count && !offCount && <p className="m-0 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '단원에 체크하면 계획에 추가하고, 체크를 풀면 계획에서 뺍니다. 책 이름 옆 상자는 모두 체크합니다.' : 'Tick units to add them, untick to take them off. The box by a book’s name ticks them all.'}</p>}
           {pls.length > 0 && (count > 0 || offCount > 0) && (
             <button onClick={save} disabled={(!count && !offCount) || busy} className={btnP}>
               {busy && <Loader2 size={13} className="animate-spin" />}
