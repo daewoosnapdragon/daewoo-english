@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { addObjective, booksForLabel, classBooks, copiedRow, escapeHtml, linkedRow, matchUnits, stillNamesUnit, unitBank, withContent, withUnitRow, type ClassBook } from '../planLinks'
+import { addObjective, booksForLabel, classBooks, copiedRow, escapeHtml, linkedRow, matchUnits, stillNamesUnit, unitBank, withContent, withUnitRow, shiftMarks, markAt, type ClassBook } from '../planLinks'
 
 const semesters = [
   { academic_year: '2026', type: 'spring_1', start_date: '2026-03-02', end_date: '2026-07-17' },
@@ -117,5 +117,18 @@ describe('withUnitRow', () => {
     const out = withUnitRow({ subjects: [], objective: '', notes: '' }, book, unit, ['x'])
     expect(out.subjects).toEqual([{ label: 'Into Reading', content: 'Cloudette', unit_id: 'clo', placement_id: 'p1' }])
     expect(out.objective).toBe('x')
+  })
+})
+
+describe('row marks', () => {
+  const marks = { '2026-12-01|1': { unitId: 'u1', token: 'a' }, '2026-12-01|3': { unitId: 'u2', token: 'b' }, '2026-12-02|0': { unitId: 'u1', token: 'c' } }
+  it('a removed row takes its mark away and moves the later ones up, on that day only', () => {
+    expect(shiftMarks(marks, '2026-12-01', 1)).toEqual({ '2026-12-01|2': { unitId: 'u2', token: 'b' }, '2026-12-02|0': { unitId: 'u1', token: 'c' } })
+    expect(shiftMarks(marks, '2026-12-01', 0)).toEqual({ '2026-12-01|0': { unitId: 'u1', token: 'a' }, '2026-12-01|2': { unitId: 'u2', token: 'b' }, '2026-12-02|0': { unitId: 'u1', token: 'c' } })
+  })
+  it('a token finds its row where it is now, or nothing once it is gone', () => {
+    const after = shiftMarks(marks, '2026-12-01', 1)
+    expect(markAt(after, 'b')).toEqual({ date: '2026-12-01', index: 2, unitId: 'u2' })
+    expect(markAt(after, 'a')).toBeNull()
   })
 })

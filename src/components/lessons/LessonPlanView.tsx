@@ -16,7 +16,7 @@ import { classDays, isEmptyDay as isEmptyPlan, linkedDays, planMoves, pushPlan, 
 import { fetchFixedDays, fetchPlanDays, saveDays } from '@/lib/lessonSyncData'
 import { HALVES, academicYears, masterRows, termDates } from '@/lib/curriculumPacing'
 import { loadAwayDays } from '@/lib/calendarDays'
-import { addObjective, booksForLabel, copiedRow, escapeHtml, linkedRow, withContent, withUnitRow, type BankLine, type UnitMatch } from '@/lib/planLinks'
+import { addObjective, booksForLabel, copiedRow, escapeHtml, linkedRow, markAt, shiftMarks, withContent, withUnitRow, type BankLine, type RowMarks, type UnitMatch } from '@/lib/planLinks'
 import { daysPerWeek, monthCards, type Card } from '@/lib/monthPanel'
 import { rememberLine } from '@/lib/curriculumPlacementsData'
 import { useClassDrift } from '@/components/curriculum-planner/useClassDrift'
@@ -158,18 +158,16 @@ function ParentCalendarView() {
   const panelOpen = panelPref ?? monthFirst.slice(0, 7) >= PANEL_OPEN_FROM
   const panelOn = (isAdmin || currentTeacher?.english_class === selectedClass) && panelOpen
   const drift = useClassDrift(planner, selectedClass, panelOn ? planYear : '')
-  // Rows the panel added in this visit, `${date}|${index}` → unit, so only those get an ×. A reload of the month forgets them.
-  const [panelAdded, setPanelAdded] = useState<Record<string, string>>({})
+  // Rows the panel added in this visit, `${date}|${index}` → the unit and the drop's token, so only those get an ×
+  // and Undo finds its own row by token. A reload of the month forgets them. The ref is what queued writes read.
+  const [panelAdded, setPanelAddedState] = useState<RowMarks>({})
+  const panelAddedRef = useRef<RowMarks>({})
+  const setPanelAdded = (next: RowMarks | ((m: RowMarks) => RowMarks)) => {
+    panelAddedRef.current = typeof next === 'function' ? next(panelAddedRef.current) : next
+    setPanelAddedState(panelAddedRef.current)
+  }
   /** A row at `index` of a day went: its mark goes, and later rows' marks move up one. */
-  const shiftAdded = (date: string, index: number) => setPanelAdded(m => {
-    const next: Record<string, string> = {}
-    for (const [k, u] of Object.entries(m)) {
-      const [d, i] = [k.slice(0, k.lastIndexOf('|')), Number(k.slice(k.lastIndexOf('|') + 1))]
-      if (d !== date || i < index) next[k] = u
-      else if (i > index) next[`${d}|${i - 1}`] = u
-    }
-    return next
-  })
+  const shiftAdded = (date: string, index: number) => setPanelAdded(m => shiftMarks(m, date, index))
   // The class's books first in the subject list, then the usual subjects.
   const subjectChoices = useMemo(() => Array.from(new Set([...classBooks.map(b => b.label), ...SUBJECT_OPTIONS])), [classBooks])
   const [weeklyHomework, setWeeklyHomework] = useState<Record<string, string>>({}) // keyed by Monday date
@@ -799,19 +797,29 @@ function ParentCalendarView() {
   // Panel writes run one after another, each from the day as it is after the last.
   const panelQueue = useRef<Promise<void>>(Promise.resolve())
   const queuePanel = (job: () => Promise<void>) => { panelQueue.current = panelQueue.current.then(job).catch(() => { /* reported in the job */ }) }
-  const stillShown = (cls: EnglishClass, grade: Grade) => saveTargetRef.current.cls === cls && saveTargetRef.current.grade === grade
-  /** Puts a saved day on screen (a day with no rows shows one empty row, as everywhere on this page). */
-  const putDay = (date: string, content: DayContent) => {
+  const shownMonth = useRef(monthFirst)
+  shownMonth.current = monthFirst
+  /** The class, grade and month a panel write was for are still the ones on screen. */
+  const stillShown = (cls: EnglishClass, grade: Grade, date: string) => saveTargetRef.current.cls === cls && saveTargetRef.current.grade === grade && date.slice(0, 7) === shownMonth.current.slice(0, 7)
+  /**
+   * A saved day goes into the year's plans (so every month's counts stay right) and, when its month is
+   * still on screen, onto the page (a day with no rows shows one empty row, as everywhere on this page).
+   */
+  const putDay = (cls: EnglishClass, grade: Grade, date: string, content: DayContent) => {
+    setYearPlan(y => y && y.key.startsWith(`${cls}|${grade}|`) ? { ...y, days: { ...y.days, [date]: content } } : y)
+    if (!stillShown(cls, grade, date)) return false
     const shown = content.subjects.length ? content : { ...content, subjects: [{ label: '', content: '' }] }
     dayDataRef.current = { ...dayDataRef.current, [date]: shown }
     setDayData(prev => ({ ...prev, [date]: shown }))
     persistedDates.current.add(date)
+    return true
   }
-  const notSaved = (w: { saved: string[]; conflicts: string[] }) => {
+  const notSaved = (date: string, w: { saved: string[]; conflicts: string[] }) => {
     if (w.conflicts.length) { conflictToast(w.conflicts); return true }
-    if (!w.saved.length) { showToast('Could not save 1 day. Try again.'); return true }
+    if (!w.saved.length) { showToast(notSavedMessage([fmtShortDate(date)], lang === 'ko', { en: 'lesson plans', ko: '수업 계획' }), { tone: 'error' }); return true }
     return false
   }
+  const dropSeq = useRef(0)
 
   /** The pop-up's Add: the unit as a new row after the day's rows, the lines on its Students will, saved, with Undo. */
   const addUnitRow = (date: string, card: Card, lines: string[]) => {
@@ -820,39 +828,41 @@ function ParentCalendarView() {
     const cls = selectedClass, grade = selectedGrade
     queuePanel(async () => {
       await flushRef.current()   // a typed edit to this day is saved first, so the drop builds on it
-      if (!stillShown(cls, grade)) return
+      if (!stillShown(cls, grade, date)) return
       const cur = dayDataRef.current[date]
       // The blank row an untouched day shows is not kept; every other row stays as it is.
       const before: DayContent = cur ? { ...cur, subjects: cur.subjects.filter(s => s.label.trim() || s.content.trim() || s.unit_id) } : { subjects: [], objective: '', notes: '' }
       const after = withUnitRow(before, book, unit, lines)
       const w = await writeDays(cls, grade, [[date, after]], currentTeacher?.id, stampsRef.current)
-      if (notSaved(w)) return
+      if (notSaved(date, w)) return
       const index = after.subjects.length - 1
-      if (stillShown(cls, grade)) { putDay(date, after); setPanelAdded(m => ({ ...m, [`${date}|${index}`]: unit.id })) }
+      const token = `${Date.now()}-${++dropSeq.current}`
+      if (putDay(cls, grade, date, after)) setPanelAdded(m => ({ ...m, [`${date}|${index}`]: { unitId: unit.id, token } }))
       logActivity('saved', `Lesson plans · ${cls} · Grade ${grade}: added ${unit.name} to ${date}`, { key: `lessons|${cls}|${grade}` })
       // A line the teacher wrote is kept on the unit's bank (silent if that fails) and offered on its next day.
       const known = [...unit.objectives, ...(ownLines[unit.id] || [])]
       const written = lines.filter(l => !known.some(o => o.text === l))
       written.forEach(l => { rememberLine(unit.id, l, unit.objectives, `${book.name} · ${unit.name}`) })
       if (written.length) setOwnLines(m => ({ ...m, [unit.id]: [...(m[unit.id] || []), ...written.map(text => ({ text, ccss: [], wida: [] }))] }))
-      showToast(`Added ${unit.name} to ${toastDay(date)}`, { action: { label: 'Undo', onClick: () => undoUnitRow(cls, grade, date, index, unit.id, after.objective, before.objective) } })
+      showToast(`Added ${unit.name} to ${toastDay(date)}`, { action: { label: 'Undo', onClick: () => takeOffRow(cls, grade, token, { added: after.objective, before: before.objective }) } })
     })
   }
   /** Takes a panel-added row off its day; Undo also puts the day's Students will back, unless it was changed since. */
-  const takeOffRow = (cls: EnglishClass, grade: Grade, date: string, index: number, unitId: string, objective?: { added: string; before: string }) => {
+  // The row is found by the drop's token when this runs; a row that is gone (or no longer that unit) is left alone.
+  const takeOffRow = (cls: EnglishClass, grade: Grade, token: string, objective?: { added: string; before: string }) => {
     queuePanel(async () => {
       await flushRef.current()
-      if (!stillShown(cls, grade)) return
-      const cur = dayDataRef.current[date]
-      if (!cur || cur.subjects[index]?.unit_id !== unitId) return
+      const mark = markAt(panelAddedRef.current, token)
+      const cur = mark && stillShown(cls, grade, mark.date) ? dayDataRef.current[mark.date] : undefined
+      if (!mark || !cur || cur.subjects[mark.index]?.unit_id !== mark.unitId) { showToast('That row has already changed'); return }
+      const { date, index } = mark
       const after: DayContent = { ...cur, subjects: cur.subjects.filter((_, i) => i !== index), objective: objective && cur.objective === objective.added ? objective.before : cur.objective }
       const w = await writeDays(cls, grade, [[date, after]], currentTeacher?.id, stampsRef.current)
-      if (notSaved(w)) return
-      if (stillShown(cls, grade)) { putDay(date, after); shiftAdded(date, index) }
+      if (notSaved(date, w)) return
+      if (putDay(cls, grade, date, after)) shiftAdded(date, index)
       logActivity('saved', `Lesson plans · ${cls} · Grade ${grade}: took a unit off ${date}`, { key: `lessons|${cls}|${grade}` })
     })
   }
-  const undoUnitRow = (cls: EnglishClass, grade: Grade, date: string, index: number, unitId: string, added: string, before: string) => takeOffRow(cls, grade, date, index, unitId, { added, before })
 
   /** The hint in a row's box: a book's row asks for the unit, another subject for what students do. */
   const rowPlaceholder = (label: string) => {
@@ -1232,8 +1242,8 @@ ${pages.join('\n')}
                                 <span className="text-text-primary">{s.content}</span>
                               </span>
                               {/* A row the panel added in this visit can be taken off again; the Students will line stays. */}
-                              {canEdit && s.unit_id && panelAdded[`${day.date}|${si}`] === s.unit_id && (
-                                <button onClick={e => { e.stopPropagation(); takeOffRow(selectedClass, selectedGrade, day.date, si, s.unit_id!) }}
+                              {canEdit && s.unit_id && panelAdded[`${day.date}|${si}`]?.unitId === s.unit_id && (
+                                <button onClick={e => { e.stopPropagation(); takeOffRow(selectedClass, selectedGrade, panelAdded[`${day.date}|${si}`].token) }}
                                   aria-label={`Take ${s.content} off ${DAY_SHORT[di]} ${month + 1}/${day.dayNum}`}
                                   className="print:hidden shrink-0 p-0.5 rounded text-ink-3 hover:text-bad opacity-0 group-hover/row:opacity-100 focus:opacity-100"><X size={12} /></button>
                               )}

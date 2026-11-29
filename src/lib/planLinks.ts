@@ -143,6 +143,29 @@ export function withUnitRow(day: PlanDay, book: ClassBook, unit: BookUnit, lines
   return { ...day, subjects: [...day.subjects, linkedRow({ label: '', content: '' }, book, unit)], objective }
 }
 
+// ─── Rows the month panel added in this visit ───
+// Each drop gets a token; its mark sits at `${date}|${index}` and moves when a row before it is removed,
+// so Undo and × always find the row they added, or nothing.
+export interface RowMark { unitId: string; token: string }
+export type RowMarks = Record<string, RowMark>
+
+/** The marks after the row at `index` of `date` was removed: its own mark goes, later rows' marks move up one. */
+export function shiftMarks(marks: RowMarks, date: string, index: number): RowMarks {
+  const next: RowMarks = {}
+  for (const [k, m] of Object.entries(marks)) {
+    const at = k.lastIndexOf('|'), d = k.slice(0, at), i = Number(k.slice(at + 1))
+    if (d !== date || i < index) next[k] = m
+    else if (i > index) next[`${d}|${i - 1}`] = m
+  }
+  return next
+}
+
+/** Where a drop's row is now, by its token; null once it is gone. */
+export function markAt(marks: RowMarks, token: string): { date: string; index: number; unitId: string } | null {
+  for (const [k, m] of Object.entries(marks)) if (m.token === token) { const at = k.lastIndexOf('|'); return { date: k.slice(0, at), index: Number(k.slice(at + 1)), unitId: m.unitId } }
+  return null
+}
+
 /** A row copied into another week: the words and the unit come along, the lesson does not, since next week is usually another lesson. */
 export function copiedRow(row: SubjectRow): SubjectRow {
   const { lesson_id: _l, ...rest } = row
