@@ -349,8 +349,14 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   }
   const todayPos = todayPosition(weeks, today)
   /** Whether a book is drawn one bar per section: in Year view, a book (not an anthology) whose units fall into sections (Science of Reading). */
+  /** A Science of Reading level book (Level 1 Alphabet … Level 9): its level number, else null. In Year view it is one bar named by its level. */
+  const sorLevel = (pl: CurriculumPlacement) => {
+    const b = bookOf(pl), se = seriesOf(b)
+    return se && /^science of reading$/i.test(se.name.trim()) && (b?.level_number || '').trim() ? b!.level_number.trim() : null
+  }
   const bySection = (pl: CurriculumPlacement) => {
     if (zoom !== 'year' || seriesOf(bookOf(pl))?.kind === 'anthology') return false
+    if (sorLevel(pl) && rowsOf(pl.id).length > 0) return true
     return hasSections(rowsOf(pl.id).map(r => { const u = p.units.find(x => x.id === r.unit_id); return u ? sectionKey(u.title) : 'other' }))
   }
   /** A book's bars: one per unit (phonics by pattern), one per module for an anthology, or in Year view one per section for a sectioned book. */
@@ -358,6 +364,15 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     const se = seriesOf(bookOf(pl)), phonics = se?.strand === 'phonics'
     const rows = rowsOf(pl.id)
     const units = rows.map(r => p.units.find(u => u.id === r.unit_id))
+    const level = zoom === 'year' ? sorLevel(pl) : null
+    if (level && rows.length) {
+      // Display only: in Year view a Science of Reading level is one bar, "Level 3"; hover lists its patterns in order.
+      const b = bookOf(pl)
+      const name = ko ? `${level}단계` : `Level ${level}`
+      const patterns = units.map(u => u ? sp(unitLabels(u.title, phonics)[0]) : '').filter(Boolean)
+      const full = b?.title ? `${name} · ${sp(b.title)}` : name
+      return [{ key: 'L' + rows[0].id, labels: [full, name, ko ? `${level}단계` : `L${level}`], kind: 'sec' as const, alt: false, title: `${full}\n${patterns.join(' · ')}`, from: 0, to: rows.length - 1 }]
+    }
     if (bySection(pl)) {
       // Display only: a section is one bar, named flat; its patterns are in the tooltip. A unit outside a section keeps its own bar.
       let alt = false
