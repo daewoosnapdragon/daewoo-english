@@ -1,0 +1,206 @@
+'use client'
+
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import Overlay from '@/components/ui/Overlay'
+import { STRAND_LABEL, bookName, levelShort, type CurriculumBook } from '@/lib/curriculumCore'
+import { TERMS, TERM_LABEL, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
+import { assignBook } from '@/lib/curriculumPlacementsData'
+import { lastYearFor } from '@/lib/yearPlan'
+import { compareLevels, ladderMarks, neighbours, resolveLadders, type Mark, type ResolvedTrack, type Rung } from '@/lib/bookLadder'
+import type { Planner } from './usePlanner'
+import { Check, Loader2, X } from 'lucide-react'
+
+// ─── The book ladder: + Place on Books by class ─────────────────
+// Each subject's books from easiest to hardest, with this class's books from
+// last year, the next step and the one after it (jump 2), where the classes
+// either side are this year, and the three classes side by side. Pick a rung
+// (or one of the Other books), a term, and Assign; the pop-up stays open.
+
+const sel = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink'
+const btn = 'h-8 px-3 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap'
+const btnP = 'h-8 px-3.5 rounded bg-accent text-white text-[length:calc(12.5px*var(--ts))] font-semibold hover:bg-accent-hover disabled:opacity-60 inline-flex items-center gap-1.5 whitespace-nowrap'
+const small = 'text-[length:calc(11.5px*var(--ts))]'
+const tiny = 'block text-[length:calc(10px*var(--ts))] leading-tight mt-0.5 whitespace-nowrap'
+const byTerm = (a: CurriculumPlacement, b: CurriculumPlacement) => TERMS.indexOf(a.term) - TERMS.indexOf(b.term)
+
+const RUNG_STYLE: Record<Mark | 'none', string> = {
+  none: 'bg-surface border border-rule-2 text-ink',
+  lower: 'bg-paper-2 border border-rule text-ink-3',
+  last: 'bg-surface border-2 border-ink-3 text-ink',
+  next: 'bg-accent border border-accent text-white',
+  jump: 'bg-accent-light border-2 border-dashed border-accent text-ink',
+}
+
+export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear, terms, fail, onClose }: { p: Planner; ko: boolean; me: string; cls: string; grade: number; year: string; prevYear: string; terms: Term[]; fail: (e: string | null) => boolean; onClose: () => void }) {
+  const defaultTerm: Term = terms.includes('year') ? 'year' : terms[0]
+  const [pick, setPick] = useState('')
+  const [termPicked, setTerm] = useState<Term>(defaultTerm)
+  const [showOthers, setShowOthers] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  // Everything below is derived from the planner on each render, so a reload after Assign shows at once.
+  const { ladders, others } = useMemo(() => resolveLadders(p.books, p.series), [p.books, p.series])
+  const seriesOf = (b: CurriculumBook) => p.series.find(s => s.id === b.series_id)
+  const nameOf = (b: CurriculumBook) => bookName(b, seriesOf(b))
+  const plName = (pl: CurriculumPlacement) => { const b = p.books.find(x => x.id === pl.book_id); return b ? nameOf(b) : '?' }
+  const termWord = (t: Term) => ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en.toLowerCase()
+  const gradeTag = (c: string) => ko ? `${c} ${grade}학년` : `${c} G${grade}`
+  const thisYear = (c: string) => p.placements.filter(x => x.is_master && x.english_class === c && x.grade === grade && x.academic_year === year).sort(byTerm)
+  const lastOf = (c: string) => lastYearFor(p.placements, c, grade, prevYear, () => true)
+
+  const last = lastOf(cls)
+  const mine = thisYear(cls)
+  const nb = neighbours(cls)
+  const sides = [nb.below, nb.above].filter((c): c is string => !!c)
+  const sideBooks = sides.map(c => ({ c, pls: thisYear(c) }))
+  const fromGrade = grade > 1 ? grade - 1 : 1
+  const shown = ladders.filter(l => l.tracks.some(t => t.groups.some(g => g.rungs.some(r => r.book))))
+  const otherChoices = [...others].sort((a, b) => (seriesOf(a)?.name || '').localeCompare(seriesOf(b)?.name || '') || compareLevels(seriesOf(a)?.name || '', a.level_number, b.level_number))
+
+  const term = terms.includes(termPicked) ? termPicked : defaultTerm
+  const picked = p.books.find(b => b.id === pick && b.status !== 'retired')
+  const dup = !!picked && mine.some(e => e.book_id === picked.id && (e.term === term || e.term === 'year' || term === 'year'))
+  const assign = async () => {
+    if (!picked || dup) return
+    setSaving(true)
+    const r = await assignBook({ book_id: picked.id, english_class: cls, grade, academic_year: year, term }, me, nameOf(picked))
+    if (!fail(r.error)) { await p.reload(); setPick('') }
+    setSaving(false)
+  }
+
+  const markTag: Record<Mark, string> = { last: ko ? '작년' : 'last yr', next: ko ? '다음' : 'next', jump: ko ? '두 단계' : 'jump 2', lower: '' }
+  const rung = (r: Rung, marks: Map<string, Mark>) => {
+    const mark = marks.get(r.key)
+    const b = r.book
+    const missing = !b
+    const retired = !!b && b.status === 'retired'
+    const style = missing ? 'bg-paper-2 border border-dashed border-rule-2 text-ink-3' : RUNG_STYLE[mark || 'none']
+    const onAccent = !missing && mark === 'next'
+    const text = b && !r.level ? b.title : levelShort(r.level)
+    const full = b ? nameOf(b) : `${r.series} ${r.level}`
+    const why = missing ? (ko ? ' · 앱에 아직 없음' : ' · not in the app yet') : retired ? (ko ? ' · 사용 안 함' : ' · retired') : ''
+    const tags: { t: string; c: string }[] = []
+    if (mark && mark !== 'lower') tags.push({ t: markTag[mark], c: onAccent ? 'text-white' : 'text-ink-2 font-semibold' })
+    if (missing) tags.push({ t: ko ? '앱에 아직 없음' : 'not in the app yet', c: 'text-ink-3' })
+    if (b) {
+      mine.filter(x => x.book_id === b.id).forEach(x => tags.push({ t: `✓ ${termWord(x.term)}`, c: onAccent ? 'text-white' : 'text-ink font-semibold' }))
+      sideBooks.forEach(({ c, pls }) => { if (pls.some(x => x.book_id === b.id)) tags.push({ t: gradeTag(c), c: onAccent ? 'text-white' : 'text-info' }) })
+    }
+    return (
+      <button key={r.key} type="button" disabled={!r.pickable} onClick={() => b && setPick(b.id)} title={full + why}
+        className={`relative min-w-[44px] max-w-[140px] px-1.5 pt-1.5 pb-1 rounded text-center text-[length:calc(12px*var(--ts))] leading-tight ${style} ${retired ? 'opacity-50' : ''} ${r.pickable ? 'cursor-pointer hover:brightness-95' : 'cursor-default'} ${pick && b?.id === pick ? 'ring-2 ring-ink ring-offset-1' : ''}`}>
+        <span className="block truncate">{text || '·'}</span>
+        {tags.map((x, i) => <span key={i} className={`${tiny} ${x.c}`}>{x.t}</span>)}
+      </button>
+    )
+  }
+  const rungs = (rs: Rung[], marks: Map<string, Mark>) => <div className="flex gap-[3px] items-start">{rs.map(r => rung(r, marks))}</div>
+  const reviewNote = (t: ResolvedTrack, tracks: ResolvedTrack[]) => {
+    const to = tracks.find(x => x.id === t.then)
+    const end = t.groups[t.groups.length - 1]?.rungs.slice(-1)[0]
+    if (!to || !end) return null
+    const a = `${end.series} ${end.level}`, b = to.groups[0]?.series || ''
+    return <p className={`${small} text-ink-3 my-1 sm:ml-[150px]`}>↘ {ko ? `${a} 다음에는 ${b}로 복습할 수 있습니다` : `after ${a}, a class can review in ${b}`}</p>
+  }
+
+  const box = (c: string, own: boolean, pls: CurriculumPlacement[]) => {
+    const lastYr = own || pls.length === 0 ? lastOf(c) : null
+    return (
+      <div key={c} className={`flex-1 min-w-0 rounded border px-3 py-2.5 ${own ? 'border-accent bg-accent-light/40' : 'border-rule bg-surface'}`}>
+        <p className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink">{gradeTag(c)} {own && <span className={`${small} font-normal text-ink-3`}>{ko ? '(지금까지)' : '(so far)'}</span>}</p>
+        {pls.length === 0 && <p className={`${small} text-ink-3`}>{ko ? '아직 없음' : 'Nothing yet'}</p>}
+        {pls.map(x => <p key={x.id} className="text-[length:calc(12.5px*var(--ts))] text-ink-2 my-0.5">{plName(x)} · {termWord(x.term)}</p>)}
+        {lastYr && lastYr.placements.length > 0 && <p className={`${small} text-ink-3 mt-1`}>{ko ? `작년 ${lastYr.grade}학년` : `Last year as G${lastYr.grade}`}: {lastYr.placements.map(plName).join(', ')}</p>}
+      </div>
+    )
+  }
+
+  const sw = (cls_: string) => <i className={`inline-block w-3 h-3 rounded-sm align-[-2px] mr-1 ${cls_}`} />
+  return (
+    <Overlay>
+      <div className="fixed inset-0 bg-black/40 z-[100] flex items-start sm:items-center justify-center p-3 sm:p-6" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+        <div role="dialog" aria-modal="true" aria-label={`${cls} · ${ko ? `${grade}학년` : `Grade ${grade}`}`} className="bg-surface rounded shadow-xl w-full max-w-[1100px] max-h-[calc(100vh-24px)] sm:max-h-[calc(100vh-48px)] flex flex-col">
+          <div className="flex items-baseline gap-x-3 gap-y-1 flex-wrap px-5 py-4 border-b border-rule">
+            <h3 className="font-display text-[length:calc(20px*var(--ts))] font-semibold text-ink">{cls} · {ko ? `${grade}학년` : `Grade ${grade}`}</h3>
+            <span className="text-[length:calc(12.5px*var(--ts))] text-ink-3">{ko ? `${year} 계획` : `planning ${year}`} · {ko ? `${cls} ${fromGrade}학년에서 올라옴` : `moves up from ${cls} G${fromGrade}`}</span>
+            <button onClick={onClose} aria-label={ko ? '닫기' : 'Close'} className="ml-auto self-center p-1.5 rounded text-ink-3 hover:text-ink hover:bg-paper-2"><X size={16} /></button>
+          </div>
+
+          <div className="overflow-y-auto">
+            <div className={`${small} text-ink-3 flex gap-x-4 gap-y-1 flex-wrap px-5 pt-3`}>
+              <span>{sw('bg-paper-2 border border-rule')}{ko ? '이전 단계' : 'lower'}</span>
+              <span>{sw('border-2 border-ink-3')}{ko ? '작년' : 'last year'}</span>
+              <span>{sw('bg-accent')}{ko ? '다음' : 'next'}</span>
+              <span>{sw('bg-accent-light border-2 border-dashed border-accent')}{ko ? '두 단계' : 'jump 2'}</span>
+              {sides.length > 0 && <span className="text-info">{sides.map(gradeTag).join(' / ')} {ko ? '= 올해 양옆 반의 위치' : '= where the classes either side are this year'}</span>}
+            </div>
+
+            {shown.map(l => {
+              const marks = ladderMarks(l, last.placements)
+              const multi = l.tracks.length > 1
+              return (
+                <section key={l.strand} className="px-5 py-3.5 border-b border-rule">
+                  <h4 className={`${small} uppercase tracking-wider text-ink-3 mb-2`}>{ko ? STRAND_LABEL[l.strand].ko : STRAND_LABEL[l.strand].en}</h4>
+                  {multi ? l.tracks.map(t => (
+                    <Fragment key={t.id}>
+                      <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-2 my-1">
+                        <span className="text-[length:calc(12px*var(--ts))] text-ink-3 sm:w-[142px] sm:pt-1.5 shrink-0">{t.groups.map(g => g.series).join(' → ')}</span>
+                        <div className="overflow-x-auto">{rungs(t.groups.flatMap(g => g.rungs), marks)}</div>
+                      </div>
+                      {t.then && reviewNote(t, l.tracks)}
+                    </Fragment>
+                  )) : l.tracks.map(t => (
+                    <div key={t.id} className="flex flex-wrap gap-y-2 items-start">
+                      {t.groups.filter(g => g.rungs.length > 0).map(g => (
+                        <div key={g.series} className="flex flex-col mr-2.5 max-w-full">
+                          <span className="text-[length:calc(11px*var(--ts))] text-ink-3 mb-0.5 ml-0.5">{g.series}</span>
+                          <div className="overflow-x-auto">{rungs(g.rungs, marks)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </section>
+              )
+            })}
+
+            <section className="px-5 py-3.5">
+              <h4 className={`${small} uppercase tracking-wider text-ink-3 mb-2`}>{ko ? '올해 나란히 보기' : 'Side by side this year'}</h4>
+              <div className="flex flex-col sm:flex-row gap-3">
+                {nb.below && box(nb.below, false, sideBooks.find(s => s.c === nb.below)!.pls)}
+                {box(cls, true, mine)}
+                {nb.above && box(nb.above, false, sideBooks.find(s => s.c === nb.above)!.pls)}
+              </div>
+            </section>
+          </div>
+
+          <div className="border-t border-rule px-5 py-3 flex flex-col gap-2">
+            {showOthers && (
+              <label className={`${small} text-ink-3 flex items-center gap-2 flex-wrap`}>{ko ? '다른 책' : 'Other books'}
+                <select value={others.some(b => b.id === pick) ? pick : ''} onChange={e => setPick(e.target.value)} className={`${sel} min-w-[240px] max-w-full`}>
+                  <option value="">{ko ? '책 고르기…' : 'Pick a book…'}</option>
+                  {otherChoices.map(b => <option key={b.id} value={b.id}>{nameOf(b)}{seriesOf(b)?.kind === 'anthology' ? (ko ? ' (선집)' : ' (anthology)') : ''}</option>)}
+                </select>
+              </label>
+            )}
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-[length:calc(12.5px*var(--ts))] text-ink-2 min-w-0">{picked ? <>{ko ? '선택: ' : 'Selected: '}<b className="text-ink">{nameOf(picked)}</b></> : <span className="text-ink-3">{ko ? '사다리에서 책을 고르세요' : 'Pick a book on a ladder'}</span>}</span>
+              <label className={`${small} text-ink-3 inline-flex items-center gap-1.5`}>{ko ? '기간' : 'Term'}
+                <select value={term} onChange={e => setTerm(e.target.value as Term)} className={sel}>{terms.map(t => <option key={t} value={t}>{ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en}</option>)}</select>
+              </label>
+              {dup && <span className="text-[length:calc(12px*var(--ts))] text-warn">{ko ? '이미 배치됨' : 'already placed for this term'}</span>}
+              <span className="flex-1" />
+              <button onClick={() => setShowOthers(v => !v)} className={`${btn} ${showOthers ? 'bg-paper-2 text-ink' : ''}`}>{ko ? '다른 책…' : 'Other books…'}</button>
+              <button onClick={assign} disabled={!picked || saving || dup} className={btnP}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{ko ? '배치' : 'Assign'}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Overlay>
+  )
+}
