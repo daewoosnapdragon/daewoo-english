@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useApp } from '@/lib/context'
 import { bookName, splitUnitTitle } from '@/lib/curriculumCore'
-import { layoutPacing, mondayOf, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
+import { mondayOf, reviewOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
 import { dropPacingMany, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { moduleGroups } from '@/lib/yearPlan'
 import { setTap, clearTap } from '@/lib/classDriftData'
@@ -23,15 +23,18 @@ const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n
 const head = 'text-[length:calc(12px*var(--ts))] font-semibold text-ink-2 mb-1'
 const body = 'text-[length:calc(12.5px*var(--ts))] text-ink-2'
 
-export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose, fail, weekOffset = 0, anchor, tapsMissing, onTapsChanged }: {
+export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose, fail, weekSpan, anchor, tapsMissing, canTap = true, onTapsChanged }: {
+  /** `rows`: the book's rows, their weeks as drawn and their review weeks as saved (the review buttons show the saved review). */
   p: Planner; pl: CurriculumPlacement; rows: CurriculumPacing[]; from: number; to: number; canEdit: boolean; ko: boolean
   onClose: () => void; fail: (e: string | null) => boolean
-  /** Teaching weeks between the term's start and where this book starts (a book that follows another). */
-  weekOffset?: number
+  /** The unit's first and last weeks in the Class plans header's numbering (Week 1 again in the fall); none when it is not drawn this year. */
+  weekSpan?: { from: number; to: number; fromFall: boolean; toFall: boolean } | null
   /** Where the class is in this book (from Lesson Plans or a tap), when it is drawn this year. */
   anchor?: Anchor
   /** The taps table is not there yet: We're on this now shows the database-update note. */
   tapsMissing?: boolean
+  /** This week is one of the year shown, so We're on this now can mark it. */
+  canTap?: boolean
   /** Read the taps again after one is set or cleared. */
   onTapsChanged?: () => void
 }) {
@@ -42,7 +45,6 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const book = p.books.find(b => b.id === pl.book_id)
   const bookLabel = book ? bookName(book, p.series.find(s => s.id === book.series_id)) : '?'
   const label = `${bookLabel} · ${pl.english_class} G${pl.grade}`
-  const bars = layoutPacing(rows, p.units)
   const done = new Set(p.done.filter(d => d.placement_id === pl.id).map(d => d.unit_id))
   if (!first) return null
 
@@ -81,7 +83,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   }
   const tapArea = (anchorHere || canEdit) && (
     <div className="flex items-center gap-x-3 gap-y-1 flex-wrap">
-      {canEdit && !tapsMissing && !(anchorHere && anchor?.source === 'tap' && anchor.unitId === tapUnitId) && (
+      {canEdit && canTap && !tapsMissing && !(anchorHere && anchor?.source === 'tap' && anchor.unitId === tapUnitId) && (
         <button disabled={busy} onClick={tapNow} className="h-7 px-2.5 rounded border border-rule-2 text-ink-2 hover:text-ink text-[length:calc(12px*var(--ts))] disabled:opacity-40">{ko ? '지금 이 단원' : 'We’re on this now'}</button>
       )}
       {canEdit && tapsMissing && <span className={`${body} text-ink-3`}>{partNeedsUpdate({ en: 'Marking where the class is', ko: '진도 표시' }, { en: 'class plan anchors', ko: '진도 표시' }, ko)}</span>}
@@ -97,6 +99,7 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   )
   const frame = (children: React.ReactNode) => <section aria-label={ko ? '단원 자세히' : 'Unit details'} className="border border-rule rounded bg-surface p-4 m-2">{children}</section>
 
+  // As saved, never as drawn (a cut book may draw less of it).
   const now = reviewOf(last)
   const opt = (wk: number, text: string) => (
     <button key={wk} disabled={busy} onClick={() => review(wk)} aria-pressed={now === wk}
@@ -148,16 +151,21 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const bank = unitBank(p.objectives.filter(o => o.unit_id === unit.id), [])
   const ids = new Set(lessons.map(x => x.id))
   const files = p.resources.filter(r => (r.unit_id === unit.id || (r.lesson_id && ids.has(r.lesson_id))) && !!r.url)
-  const bar = bars.find(b => b.unit.id === unit.id)
   const codes = Array.from(new Set([...bank.flatMap(o => o.ccss), ...unit.ccss_codes]))
   const isDone = done.has(unit.id)
+  /** "weeks 3–5 of the term"; a unit running from spring into fall names both. */
+  const weekText = (w: { from: number; to: number; fromFall: boolean; toFall: boolean }) => {
+    if (w.fromFall !== w.toFall) return ko ? `봄 ${w.from}주차–가을 ${w.to}주차` : `spring week ${w.from} – fall week ${w.to}`
+    if (w.from === w.to) return ko ? `${w.from}주차` : `week ${w.from} of the term`
+    return ko ? `${w.from}–${w.to}주차` : `weeks ${w.from}–${w.to} of the term`
+  }
   return frame(<>
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
         <p className="m-0 text-[length:calc(15px*var(--ts))] font-semibold text-ink">{sp(t.name)}</p>
         <p className="m-0 text-[length:calc(12px*var(--ts))] text-ink-3">
           {bookLabel}{t.badge ? ` · ${t.badge}` : ''} · {lessons.length} {ko ? '차시' : lessons.length === 1 ? 'lesson' : 'lessons'} · {num(Number(first.weeks) || 0)} {ko ? '주' : 'wk'}
-          {bar ? ` · ${bar.start === bar.end ? (ko ? `${num(bar.start + weekOffset)}주차` : `week ${num(bar.start + weekOffset)}`) : (ko ? `${num(bar.start + weekOffset)}–${num(bar.end + weekOffset)}주차` : `weeks ${num(bar.start + weekOffset)}–${num(bar.end + weekOffset)}`)}${ko ? '' : ' of the term'}` : ''}
+          {weekSpan ? ` · ${weekText(weekSpan)}` : ''}
           {isDone ? (ko ? ' · 완료' : ' · done') : ''}
         </p>
       </div>

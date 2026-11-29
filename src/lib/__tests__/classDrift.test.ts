@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { anchoredWeeks, drawLine, findAnchors, stretchModule, weekLabels, type ClassTap } from '../classDrift'
+import { anchoredWeeks, drawLine, findAnchors, schoolWeekLabels, stretchModule, weekLabels, type ClassTap } from '../classDrift'
 import type { CurriculumPacing, CurriculumPlacement } from '../curriculumPacing'
 
 const pl = (id: string, grade: number): CurriculumPlacement => ({ id, book_id: 'b', english_class: 'Daisy', grade, academic_year: '2026', term: 'year', is_master: true, created_by: null, created_at: '', updated_at: '' })
@@ -39,6 +39,15 @@ describe('findAnchors', () => {
     const c = findAnchors({ ...base, taps: [t], linked: [{ grade: 3, days: [day('2026-11-16', 'u3')] }] }).get('p3')
     expect(c).toMatchObject({ source: 'plans', unitId: 'u3' })
   })
+  it('a review of an earlier unit after the tap never pulls the plan back', () => {
+    const t = tap('u3', '2026-11-09')
+    // The week after the tap links u1 (a review): the tap on u3 holds.
+    const a = findAnchors({ ...base, taps: [t], linked: [{ grade: 3, days: [day('2026-11-17', 'u1')] }] }).get('p3')
+    expect(a).toMatchObject({ source: 'tap', unitId: 'u3', monday: '2026-11-09' })
+    // The same unit as the tap, or a later one, after its week: the plans win.
+    const b = findAnchors({ ...base, taps: [tap('u2', '2026-11-09')], linked: [{ grade: 3, days: [day('2026-11-17', 'u1'), day('2026-11-18', 'u2')] }] }).get('p3')
+    expect(b).toMatchObject({ source: 'plans', unitId: 'u2', monday: '2026-11-16' })
+  })
   it('ignores a tap whose unit is not on the plan; empty when nothing', () => {
     expect(findAnchors({ ...base, taps: [tap('zz', '2026-11-09')], linked: [] }).size).toBe(0)
     expect(findAnchors({ ...base, linked: [] }).size).toBe(0)
@@ -67,10 +76,19 @@ describe('anchoredWeeks', () => {
     expect(at(b, 2)).toBe(1)
     expect(b.reviews).toEqual([0, 0, 0, 0])
   })
-  it('stretches the unit before a review on it when behind', () => {
+  it('stretches the unit before a review on it when behind, keeping the review', () => {
     const a = anchoredWeeks(0, [2, 2, 2], [0, 1, 0], 2, 7)
     expect(a).toEqual({ start: 0, weeks: [2, 4, 2], reviews: [0, 1, 0] })
     expect(at(a, 2)).toBe(7)
+  })
+  it('when ahead, the unit before the anchor takes the space first and its review is cut', () => {
+    // Planned start of unit 3 is 5; the class is there at 3: unit 2 gets the 1 week left, no blank review gap.
+    const a = anchoredWeeks(0, [2, 2, 2], [0, 1, 0], 2, 3)
+    expect(a).toEqual({ start: 0, weeks: [2, 1, 2], reviews: [0, 0, 0] })
+    expect(at(a, 2)).toBe(3)
+    const b = anchoredWeeks(0, [2, 2, 2], [0, 1, 0], 2, 4.5)
+    expect(b).toEqual({ start: 0, weeks: [2, 2, 2], reviews: [0, 0.5, 0] })
+    expect(at(b, 2)).toBe(4.5)
   })
 })
 
@@ -80,6 +98,19 @@ describe('weekLabels', () => {
       { half: 'spring', teaching: true }, { half: 'spring', teaching: false }, { half: 'spring', teaching: true },
       { half: 'fall', teaching: true }, { half: 'fall', teaching: false }, { half: 'fall', teaching: true },
     ])).toEqual([1, null, 2, 1, null, 2])
+  })
+})
+
+describe('schoolWeekLabels', () => {
+  const halves = ['spring', 'spring', 'spring', 'spring', 'fall', 'fall', 'fall'] as const
+  it('leaves a week unnumbered only when every grade is off; a grade-only week keeps its number', () => {
+    // Column 2: off for every grade (a school holiday). Column 3: grade 2 only (a trip). Column 5: before the fall books start, for all.
+    const off = [new Set([2, 5]), new Set([2, 3, 5]), new Set([2, 5])]
+    expect(schoolWeekLabels([...halves], off)).toEqual([1, null, 2, 3, null, 1, 2])
+  })
+  it('numbers every week when no grade is off, or with no grades', () => {
+    expect(schoolWeekLabels([...halves], [new Set(), new Set()])).toEqual([1, 2, 3, 4, 1, 2, 3])
+    expect(schoolWeekLabels([...halves], [])).toEqual([1, 2, 3, 4, 1, 2, 3])
   })
 })
 

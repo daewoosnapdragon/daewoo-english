@@ -11,6 +11,7 @@ import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
 import { STRANDS, STRAND_LABEL, splitUnitTitle } from '@/lib/curriculumCore'
 import { TERM_LABEL, academicYears, viewsFor, boardLanes, curriculumStart, halfOf, holidayWeeks, teachingToColumns, termDates, todayPosition, viewWeeks, yearWeeks, type HolidayCounts, type View } from '@/lib/curriculumPacing'
 import { barsAtWeek, planTogether, weekOfBar, type MapRow } from '@/lib/curriculumMap'
+import { schoolWeekLabels } from '@/lib/classDrift'
 import { usePlanner } from './usePlanner'
 import PeriodsLine from './PeriodsLine'
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Users } from 'lucide-react'
@@ -98,7 +99,9 @@ export default function ProgramMapView() {
   const notes = useMemo(() => planTogether(rows, wk), [rows, wk])
   const strandsShown = useMemo(() => STRANDS.filter(st => rows.some(r => r.bars.some(b => (b.series?.strand || 'other') === st))), [rows])
   const viewLabel = (v: View) => v === 'year' ? (ko ? '한 해' : 'Year') : (ko ? TERM_LABEL[v].ko : TERM_LABEL[v].en)
-  const weekName = (n: number) => view === 'year' ? (weeks[n - 1]?.half === 'fall' ? `F${n - yw.spring.length}` : `S${n}`) : String(n)
+  // The same Week N as Class plans (Week 1 again in the fall): a week off for every grade has no number and shows its name instead.
+  const weekNo = schoolWeekLabels(weeks.map(x => x.half || half), GRADES.map(g => holidayFor.get(g)?.cols ?? new Set<number>()))
+  const weekTitle = (n: number) => { const k = weekNo[n - 1]; return k != null ? (ko ? `${k}주차` : `Week ${k}`) : (holidayFor.get(GRADES[0])?.names.get(n) || (ko ? '수업 없는 주' : 'No classes')) }
   const teacherName = (teacherId: string | null) => teachers.find(t => t.id === teacherId)?.name.split(' ')[0] || ''
   const schoolHoliday = (() => { for (const g of GRADES) { const nm = holidayFor.get(g)?.names.get(wk); if (nm) return nm } return '' })()
 
@@ -126,7 +129,7 @@ export default function ProgramMapView() {
           <div className="flex items-center gap-2 self-end">
             <button onClick={() => setWeek(Math.max(1, wk - 1))} disabled={wk <= 1} className="w-9 h-9 rounded border border-rule-2 bg-surface inline-flex items-center justify-center text-ink disabled:opacity-40" aria-label={ko ? '이전 주' : 'Previous week'}><ChevronLeft size={16} /></button>
             <div className="min-w-[200px] px-1">
-              <p className="text-[length:calc(17px*var(--ts))] font-semibold text-ink leading-tight">{ko ? `${weekName(wk)}주` : `Week ${weekName(wk)}`}{todayPos !== null && wk === nowWeek && <span className="ml-2 align-middle text-[length:calc(11.5px*var(--ts))] font-semibold text-white bg-accent px-1.5 py-0.5 rounded">{ko ? '이번 주' : 'this week'}</span>}</p>
+              <p className="text-[length:calc(17px*var(--ts))] font-semibold text-ink leading-tight">{weekTitle(wk)}{todayPos !== null && wk === nowWeek && <span className="ml-2 align-middle text-[length:calc(11.5px*var(--ts))] font-semibold text-white bg-accent px-1.5 py-0.5 rounded">{ko ? '이번 주' : 'this week'}</span>}</p>
               {w && <p className="text-[length:calc(12px*var(--ts))] text-ink-3">{fmtDay(w.monday, ko)} – {fmtDay(w.friday, ko)}</p>}
             </div>
             <button onClick={() => setWeek(Math.min(N, wk + 1))} disabled={wk >= N} className="w-9 h-9 rounded border border-rule-2 bg-surface inline-flex items-center justify-center text-ink disabled:opacity-40" aria-label={ko ? '다음 주' : 'Next week'}><ChevronRight size={16} /></button>

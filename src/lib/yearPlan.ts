@@ -3,8 +3,9 @@ import { addDays, mondayOf, termDates, weekList, type CurriculumPlacement, type 
 
 // ─── Year plan: the pure parts of dragging a book on the timeline ──────────
 // Drag a book's end and its units share the new length evenly; drag the line
-// between two units and one gets what the other loses. Weeks move in halves
-// and no unit goes below half a week, as setPacingWeeks stores them. The
+// between two units and one gets what the other loses. Weeks move by a step:
+// whole weeks on Class plans (an Into Reading story may stay half a week), half
+// weeks by default, and no unit goes below half a week, as setPacingWeeks stores them. The
 // pointer is read in columns of the year view; holiday columns are not
 // teaching weeks, so they are skipped. See ClassPlanView.tsx.
 

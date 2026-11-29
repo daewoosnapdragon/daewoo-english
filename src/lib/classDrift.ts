@@ -11,7 +11,8 @@ export interface Anchor { unitId: string; monday: string; source: 'plans' | 'tap
 
 const LOOKAHEAD_DAYS = 42
 
-/** Per placement of the shown class: the furthest unit (plan order) with a linked row, at its earliest date's Monday; a tap holds when no plan row follows its week. */
+/** Per placement of the shown class: the furthest unit (plan order) with a linked row, at its earliest date's Monday. A tap holds unless a plan row after its week
+ *  is on the tap's unit or a later one (a review of an earlier unit after the tap never pulls the plan back). */
 export function findAnchors(input: { linked: { grade: number; days: LinkedDay[] }[]; taps: ClassTap[]; placements: CurriculumPlacement[]; pacing: CurriculumPacing[]; today: string }): Map<string, Anchor> {
   const { linked, taps, placements, pacing, today } = input
   const limit = addDays(today, LOOKAHEAD_DAYS)
@@ -37,13 +38,15 @@ export function findAnchors(input: { linked: { grade: number; days: LinkedDay[] 
       const o = order.get(r.unit_id)!, bo = order.get(best.unit_id)!
       if (o > bo || (o === bo && r.date < best.date)) best = r
     }
+    if (best && tap && order.get(best.unit_id)! < order.get(tap.unit_id)!) best = null
     if (best) out.set(p.id, { unitId: best.unit_id, monday: mondayOf(best.date), source: 'plans' })
     else if (tap) out.set(p.id, { unitId: tap.unit_id, monday: tap.week_monday, source: 'tap', setByName: tap.set_by_name, setAt: tap.set_at })
   }
   return out
 }
 
-/** A book's lengths drawn from the anchor: unit `anchorIndex` starts exactly at `anchorStart` (teaching weeks). The space before it is filled in order (unit, its review, next unit, ...) with each taking its own length while space remains; the unit right before the anchor takes all that is left after its own review (stretching when behind). Anything that would run past is cut to 0. Later units and reviews are unchanged. An anchor earlier than the book's start (or the first unit) moves the start there and zeroes everything before. */
+/** A book's lengths drawn from the anchor: unit `anchorIndex` starts exactly at `anchorStart` (teaching weeks). The space before it is filled in order (unit, its review, next unit, ...) with each taking its own length while space remains. The unit right before the anchor:
+ *  with room for it and its review (behind, or on time), it keeps its review and takes all the rest as weeks (stretching); with less (ahead), its weeks come first and its review gets what is left (often 0). Anything that would run past is cut to 0. Later units and reviews are unchanged. An anchor earlier than the book's start (or the first unit) moves the start there and zeroes everything before. */
 export function anchoredWeeks(start: number, weeks: number[], reviews: number[], anchorIndex: number, anchorStart: number): { start: number; weeks: number[]; reviews: number[] } {
   const w = weeks.slice(), r = weeks.map((_, i) => reviews[i] || 0)
   if (anchorIndex < 0 || anchorIndex >= weeks.length) return { start, weeks: w, reviews: r }
@@ -57,9 +60,11 @@ export function anchoredWeeks(start: number, weeks: number[], reviews: number[],
       const wi = Math.min(w[i], rest); rest -= wi
       const ri = Math.min(r[i], rest); rest -= ri
       w[i] = wi; r[i] = ri
+    } else if (rest >= w[i] + r[i] - 1e-9) {
+      w[i] = rest - r[i]; rest = 0
     } else {
-      const ri = Math.min(r[i], rest); rest -= ri
-      r[i] = ri; w[i] = rest; rest = 0
+      const wi = Math.min(w[i], rest)
+      r[i] = rest - wi; w[i] = wi; rest = 0
     }
   }
   return { start, weeks: w, reviews: r }
@@ -73,6 +78,12 @@ export function weekLabels(cols: { half: 'spring' | 'fall'; teaching: boolean }[
     if (!c.teaching) return null
     return ++n
   })
+}
+
+/** The header's "Week N" for each year column (1-based in `off`): a column is unnumbered only when it is off for every grade (a school-wide holiday,
+ *  or before the curriculum starts); a week off for some grades only keeps its number. Per half, as weekLabels. Shared by Class plans and All classes this week. */
+export function schoolWeekLabels(halves: ('spring' | 'fall')[], off: Set<number>[]): (number | null)[] {
+  return weekLabels(halves.map((half, i) => ({ half, teaching: !off.length || !off.every(s => s.has(i + 1)) })))
 }
 
 /** Stretches module `from`..`to` by `delta` weeks: the module's total snaps to whole weeks (min 1 week, half a week per story) and is spread over its stories in half weeks.
