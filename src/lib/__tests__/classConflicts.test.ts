@@ -5,18 +5,18 @@ import type { CurriculumBook, CurriculumSeries } from '../curriculumCore'
 import type { CurriculumPlacement, Term } from '../curriculumPacing'
 
 const bk = (id: string, series_id: string, level: string, status: string = 'active'): CurriculumBook =>
-  ({ id, series_id, level_number: level, title: id, status, drive_folder_url: '', notes: '', created_at: '', updated_at: '' }) as CurriculumBook
-const se = (id: string, name: string, kind = 'core'): CurriculumSeries =>
-  ({ id, name, publisher: '', strand: 'reading', color: '', kind, sort_order: 0, created_at: '' }) as unknown as CurriculumSeries
+  ({ id, series_id, level_number: level, title: id === 'novWonder' ? 'Wonder' : id === 'novWolf' ? 'A Wolf Called Wander' : id, status, drive_folder_url: '', notes: '', created_at: '', updated_at: '' }) as CurriculumBook
+const se = (id: string, name: string, kind = 'core', strand = 'reading'): CurriculumSeries =>
+  ({ id, name, publisher: '', strand, color: '', kind, sort_order: 0, created_at: '' }) as unknown as CurriculumSeries
 let n = 0
 const pl = (cls: string, grade: number, book_id: string, term: Term = 'spring', o: Partial<CurriculumPlacement> = {}): CurriculumPlacement =>
   ({ id: `p${++n}`, book_id, english_class: cls, grade, academic_year: '2026-27', term, is_master: true, created_by: null, created_at: '', updated_at: '', ...o })
 
-const series = [se('rich', 'Rich Reading'), se('easy', 'Easy Reading'), se('into', 'Into Reading', 'anthology'), se('sp', 'Super Phonics'), se('sor', 'Science of Reading'), se('hih', 'Hand in Hand'), se('misc', 'Misc')]
+const series = [se('rich', 'Rich Reading'), se('easy', 'Easy Reading'), se('into', 'Into Reading', 'anthology'), se('sp', 'Super Phonics'), se('sor', 'Science of Reading'), se('hih', 'Hand in Hand'), se('misc', 'Misc'), se('nov', 'Novel study'), se('gram', 'Grammar Time', 'core', 'grammar')]
 const books = [
   bk('rb1', 'rich', 'Basic 1'), bk('rb2', 'rich', 'Basic 2'), bk('rb3', 'rich', 'Basic 3'), bk('rb3r', 'rich', 'Basic 3 Plus', 'retired'), bk('rb3old', 'rich', 'Basic 3', 'retired'),
   bk('into1', 'into', '1'), bk('sp3', 'sp', '3'), bk('sp5', 'sp', '5'), bk('sor1', 'sor', '1'), bk('sor4', 'sor', '4'),
-  bk('hih2', 'hih', '2'), bk('loose', 'misc', 'X'), bk('nos', 'ghost', '1'),
+  bk('hih2', 'hih', '2'), bk('loose', 'misc', 'X'), bk('novWonder', 'nov', 'Wonder'), bk('novWolf', 'nov', 'A Wolf Called Wander'), bk('gram1', 'gram', '1'), bk('nos', 'ghost', '1'),
 ]
 const mods: Record<string, string[]> = {}
 const run = (placements: CurriculumPlacement[]) => findConflicts({ placements, year: '2026-27', prevYear: '2025-26', books, series, modulesOf: p => mods[p.id] ?? [] })
@@ -49,6 +49,36 @@ describe('same book', () => {
     expect(run([a, pl('Daisy', 3, 'rb2', 'spring', { academic_year: '2025-26' })]).size).toBe(0)
     expect(run([a, pl('Daisy', 3, 'rb2', 'spring', { is_master: false })]).size).toBe(0)
     expect(run([a, pl('Sunflower', 3, 'rb2')]).size).toBe(0)
+  })
+})
+
+describe('same book is for reading books only', () => {
+  it('does not flag a Grammar book in neighbouring classes', () => {
+    const m = run([pl('Camellia', 3, 'gram1'), pl('Daisy', 3, 'gram1')])
+    expect(Array.from(m.values()).flat().some(c => c.kind === 'same-book')).toBe(false)
+  })
+  it('still flags a reading novel in both', () => {
+    const a = pl('Camellia', 3, 'novWonder'), b = pl('Daisy', 3, 'novWonder')
+    expect(kinds(run([a, b]), a.id)).toContain('same-book')
+  })
+})
+
+describe('novels tie with each other', () => {
+  it('two different novels in neighbouring classes: no harder/easier', () => {
+    expect(run([pl('Camellia', 3, 'novWonder'), pl('Daisy', 3, 'novWolf')]).size).toBe(0)
+    expect(run([pl('Camellia', 3, 'novWolf'), pl('Daisy', 3, 'novWonder')]).size).toBe(0)
+  })
+  it('last year novel A, this year novel B: not backwards', () => {
+    const last = pl('Camellia', 2, 'novWonder', 'spring', { academic_year: '2025-26' })
+    expect(run([last, pl('Camellia', 3, 'novWolf')]).size).toBe(0)
+  })
+  it('a novel still outranks Into Reading 4 in the class above', () => {
+    const into4 = bk('into4', 'into', '4')
+    books.push(into4)
+    try {
+      const a = pl('Camellia', 3, 'novWolf'), b = pl('Daisy', 3, 'into4')
+      expect(kinds(run([a, b]), a.id)).toEqual(['harder-than-above'])
+    } finally { books.pop() }
   })
 })
 

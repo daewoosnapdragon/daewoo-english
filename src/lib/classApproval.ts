@@ -30,7 +30,7 @@ export function classSnapshot(
 }
 
 const sameModules = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
-const modText = (m: string[]) => (m.length ? moduleRanges(m) : '(none)')
+const modText = (m: string[], ko: boolean) => (m.length ? moduleRanges(m) : ko ? '(없음)' : '(none)')
 
 /** What changed between the approved snapshot and now, one line each, by grade. [] when nothing did. */
 export function snapshotDiff(saved: SnapshotItem[], now: SnapshotItem[], ko: boolean): string[] {
@@ -50,7 +50,7 @@ export function snapshotDiff(saved: SnapshotItem[], now: SnapshotItem[], ko: boo
   pair((s, n) => s.grade === n.grade && s.book_id === n.book_id)
   for (const [s, n] of pairs) {
     if (s.term !== n.term) add(n.grade, `${n.name} ${termWord(s.term)} → ${termWord(n.term)}`)
-    if (!sameModules(s.modules, n.modules)) add(n.grade, `${n.name} ${ko ? '모듈' : 'modules'} ${modText(s.modules)} → ${modText(n.modules)}`)
+    if (!sameModules(s.modules, n.modules)) add(n.grade, `${n.name} ${ko ? '모듈' : 'modules'} ${modText(s.modules, ko)} → ${modText(n.modules, ko)}`)
   }
   for (const j of unN) add(now[j].grade, `+ ${now[j].name} (${termWord(now[j].term)})`)
   for (const i of unS) add(saved[i].grade, `− ${saved[i].name} (${termWord(saved[i].term)})`)

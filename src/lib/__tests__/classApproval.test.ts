@@ -59,5 +59,8 @@ describe('snapshotDiff', () => {
     const ko = snapshotDiff([it_({ name: 'HH' })], [it_({ name: 'HH', term: 'year', modules: ['M1'] }), it_({ grade: 2, book_id: 'z' })], true)
     expect(ko.length).toBe(3)
     ko.forEach(l => expect(l.length).toBeGreaterThan(0))
+    const none = snapshotDiff([it_({ name: 'IR' })], [it_({ name: 'IR', modules: ['M1', 'M2'] })], true)
+    expect(none[0]).toContain('없음')
+    expect(none[0]).not.toContain('(none)')
   })
 })

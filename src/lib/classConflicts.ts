@@ -4,7 +4,7 @@
 import type { CurriculumBook, CurriculumSeries } from '@/lib/curriculumCore'
 import type { CurriculumPlacement, Term } from '@/lib/curriculumPacing'
 import { moduleRanges } from '@/lib/curriculumPacing'
-import { neighbours, resolveLadders } from '@/lib/bookLadder'
+import { LADDERS, neighbours, resolveLadders } from '@/lib/bookLadder'
 import { lastYearFor } from '@/lib/yearPlan'
 
 export type ConflictKind = 'same-book' | 'same-modules' | 'harder-than-above' | 'easier-than-below' | 'backwards'
@@ -33,12 +33,21 @@ export function findConflicts(input: ConflictInput): Map<string, Conflict[]> {
   const bookById = new Map(books.map(b => [b.id, b]))
   const seriesById = new Map(series.map(s => [s.id, s]))
   const rungOf = new Map<string, { track: string; idx: number }>()
-  for (const l of resolveLadders(books, series).ladders) {
+  resolveLadders(books, series).ladders.forEach((l, li) => {
+    // Every book of an 'all' group (Novel study) shares the group's first rung: novels tie with each other.
+    const tied = new Map<string, number>()
+    l.tracks.forEach((t, ti) => t.groups.forEach((g, gi) => {
+      if (LADDERS[li]?.tracks[ti]?.groups[gi]?.levels === 'all' && g.rungs.length) {
+        const first = g.rungs[0].key
+        for (const r of g.rungs) tied.set(r.key, Number(first.slice(first.lastIndexOf(':') + 1)))
+      }
+    }))
     l.bookRung?.forEach((key, bookId) => {
       const at = key.lastIndexOf(':')
-      rungOf.set(bookId, { track: key.slice(0, at), idx: Number(key.slice(at + 1)) })
+      const idx = tied.get(key) ?? Number(key.slice(at + 1))
+      rungOf.set(bookId, { track: key.slice(0, at), idx })
     })
-  }
+  })
   /** Where a book sits on a ladder (a retired book by its rung); nothing for a book with no series or one off the ladders. */
   const rung = (bookId: string) => {
     const b = bookById.get(bookId)
@@ -82,7 +91,7 @@ export function findConflicts(input: ConflictInput): Map<string, Conflict[]> {
           if (!both.length) continue
           add(p.id, { kind: 'same-modules', otherClass: above, otherBookId: q.book_id, modules: both })
           add(q.id, { kind: 'same-modules', otherClass: cls, otherBookId: p.book_id, modules: both })
-        } else {
+        } else if (s.strand === 'reading') {
           add(p.id, { kind: 'same-book', otherClass: above, otherBookId: q.book_id })
           add(q.id, { kind: 'same-book', otherClass: cls, otherBookId: p.book_id })
         }

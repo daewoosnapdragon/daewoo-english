@@ -59,20 +59,22 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
   const panelRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => { panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [activeKey, open])
 
-  // Approvals for the year shown. Hooks stay above the early returns; a reply for a year no longer shown is dropped.
-  const [approvals, setApprovals] = useState<{ data: ClassApproval[]; missing: boolean }>({ data: [], missing: false })
+  // Approvals for the year shown. Hooks stay above the early returns. Buttons and the approval line show only
+  // once status is 'ok' for this year; a refetch keeps the old data until its reply; a year change clears it.
+  type ApprovalsState = { year: string; status: 'loading' | 'ok' | 'error' | 'missing'; data: ClassApproval[] }
+  const [approvals, setApprovals] = useState<ApprovalsState>({ year: theYear, status: 'loading', data: [] })
   const [approvalsTick, setApprovalsTick] = useState(0)
   const [approving, setApproving] = useState<string | null>(null) // a class
+  const canApprove = canSeeAdminJobs(currentTeacher)
+  const snapshotNow = useRef<(cls: string) => ReturnType<typeof classSnapshot>>(() => [])
   useEffect(() => {
     let live = true
-    setApprovals({ data: [], missing: false })
+    setApprovals(a => a.year === theYear ? a : { year: theYear, status: 'loading', data: [] })
     fetchApprovals(theYear).then(r => {
       if (!live) return
-      if (r.error) showToast(r.error)
-      setApprovals({ data: r.data, missing: r.missing })
+      setApprovals({ year: theYear, status: r.missing ? 'missing' : r.error ? 'error' : 'ok', data: r.data })
     })
     return () => { live = false }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theYear, approvalsTick])
 
   if (p.loading) return <Loading rows={5} />
@@ -86,18 +88,22 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
     modulesOf,
   })
   const bookNameOf = (id: string) => { const b = p.books.find(x => x.id === id); return b ? bookName(b, seriesOf(b)) : '?' }
-  const canApprove = canSeeAdminJobs(currentTeacher)
+  const approvalsLoaded = approvals.year === theYear && approvals.status === 'ok'
+  const approvalsMissing = approvals.year === theYear && approvals.status === 'missing'
+  const approvalsFailed = approvals.year === theYear && approvals.status === 'error'
+  // Read at click time, after any dialog, so a change made while it was open is what gets saved.
+  snapshotNow.current = (cls: string) => classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)
   const fmtDate = (iso: string) => { const d = new Date(iso); if (isNaN(d.getTime())) return ''; return ko ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}` }
-  const approveOrUndo = async (cls: string, approved: ClassApproval | undefined, snapshot: ReturnType<typeof classSnapshot>, flagCount: number) => {
+  const approveOrUndo = async (cls: string, mode: 'approve' | 'unapprove', flagCount: number) => {
     if (!currentTeacher || approving) return
     setApproving(cls)
     try {
-      if (approved && snapshotDiff(approved.snapshot, snapshot, ko).length === 0) {
+      if (mode === 'unapprove') {
         if (!await confirmDialog({ title: ko ? `${cls} ${theYear} 승인을 취소할까요?` : `Unapprove ${cls} ${theYear}?`, message: ko ? '승인 표시만 지워지고 교재 배치는 그대로입니다.' : 'This only clears the approval. The books stay as they are.', confirmLabel: ko ? '승인 취소' : 'Unapprove' })) return
         if (fail(await unapproveClass(cls, theYear))) return
       } else {
         if (flagCount > 0 && !await confirmDialog({ title: ko ? '그래도 승인할까요?' : 'Approve anyway?', message: ko ? `${cls}에 겹침 ${flagCount}건이 있습니다.` : `${cls} has ${flagCount} ${flagCount === 1 ? 'flag' : 'flags'} on its books.`, confirmLabel: ko ? '승인' : 'Approve' })) return
-        if (fail(await approveClass(cls, theYear, snapshot, { id: currentTeacher.id, name: currentTeacher.name }))) return
+        if (fail(await approveClass(cls, theYear, snapshotNow.current(cls), { id: currentTeacher.id, name: currentTeacher.name }))) return
       }
       setApprovalsTick(t => t + 1)
     } finally { setApproving(null) }
@@ -140,7 +146,8 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
       <div className="mb-4"><PeriodsLine year={theYear} /></div>
 
       {/* supabase/migration-curriculum-class-approvals.sql */}
-      {approvals.missing && canApprove && <p className="text-[length:calc(12.5px*var(--ts))] text-warn mb-2">{partNeedsUpdate({ en: 'Approving', ko: '승인' }, { en: 'class approvals', ko: '반 승인' }, ko)}</p>}
+      {approvalsMissing && canApprove && <p className="text-[length:calc(12.5px*var(--ts))] text-warn mb-2">{partNeedsUpdate({ en: 'Approving', ko: '승인' }, { en: 'class approvals', ko: '반 승인' }, ko)}</p>}
+      {approvalsFailed && canApprove && <p className="text-[length:calc(12px*var(--ts))] text-ink-3 mb-2">{ko ? '승인 정보를 불러오지 못했습니다' : 'Approvals didn\u2019t load'}</p>}
       <div className="border border-rule rounded overflow-hidden bg-surface">
         <div className="grid border-b border-rule text-[length:calc(12px*var(--ts))] text-ink-2" style={{ gridTemplateColumns: `130px repeat(${GRADES.length}, minmax(0, 1fr))` }}>
           <div className="px-3 py-2">{ko ? '레벨' : 'Level'}</div>
@@ -153,7 +160,7 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
             const row = masters.filter(x => x.english_class === cls)
             const lanes = LANE_ORDER.filter(st => row.some(x => strandOf(x) === st))
             const snapshot = classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)
-            const approved = approvals.data.find(a => a.english_class === cls && a.academic_year === theYear)
+            const approved = !approvalsLoaded ? undefined : approvals.data.find(a => a.english_class === cls && a.academic_year === theYear)
             const diff = approved ? snapshotDiff(approved.snapshot, snapshot, ko) : []
             const flagCount = row.reduce((n, x) => n + (flags.get(x.id) || []).length, 0)
             const small = 'text-[length:calc(11.5px*var(--ts))]'
@@ -172,10 +179,15 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
                     {diff.length > 6 && <span className={`${small} text-ink-3`}>{ko ? `외 ${diff.length - 6}건` : `+${diff.length - 6} more`}</span>}
                   </>
                 )}
-                {canApprove && !approvals.missing && (
-                  <button onClick={() => approveOrUndo(cls, approved, snapshot, flagCount)} disabled={approving === cls} className={btn}>
-                    {approved && diff.length === 0 ? (ko ? '승인 취소' : 'Unapprove') : (ko ? '승인' : 'Approve')}
-                  </button>
+                {canApprove && approvalsLoaded && (
+                  <span className="flex items-center gap-1 flex-wrap">
+                    {approved && (
+                      <button onClick={() => approveOrUndo(cls, 'unapprove', flagCount)} disabled={approving === cls} className={btn}>{ko ? '승인 취소' : 'Unapprove'}</button>
+                    )}
+                    {!(approved && diff.length === 0) && (
+                      <button onClick={() => approveOrUndo(cls, 'approve', flagCount)} disabled={approving === cls} className={btn}>{ko ? '승인' : 'Approve'}</button>
+                    )}
+                  </span>
                 )}
               </div>
             </div>
