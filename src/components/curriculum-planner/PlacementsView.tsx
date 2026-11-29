@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot } from '@/lib/utils'
-import { STRAND_LABEL, bookName, colorHex, levelShort, type CurriculumBook } from '@/lib/curriculumCore'
+import { STRAND_LABEL, bookName, colorHex, levelShort, type CurriculumBook, type Strand } from '@/lib/curriculumCore'
 import { TERMS, TERM_LABEL, academicYears, termsFor, yearWeeks, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { copyPlacements, deletePlacement, setAimDate, updatePlacementTerm } from '@/lib/curriculumPlacementsData'
 import { usePlanner, type Planner } from './usePlanner'
@@ -27,6 +27,8 @@ const btnSBase = 'h-7 px-2 rounded border text-[length:calc(11.5px*var(--ts))] d
 const btnS = `${btnSBase} border-rule-2 text-ink-2 hover:text-ink`
 const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10)
 const rowKey = (cls: string, grade: number) => `${cls}|${grade}`
+// Each class row has one line per subject, in this order, so a subject's books sit level across the grades.
+const LANE_ORDER: Strand[] = ['reading', 'phonics', 'speaking', 'writing', 'grammar', 'other']
 
 export default function MapView({ year: theYear, onYear }: { year: string; onYear: (y: string) => void }) {
   const { currentTeacher, language, showToast, confirmDialog, semesters, activeSemester } = useApp()
@@ -45,6 +47,7 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
   const seriesOf = (b: CurriculumBook) => p.series.find(s => s.id === b.series_id)
   const label = (pl: CurriculumPlacement) => { const b = p.books.find(x => x.id === pl.book_id); return b ? bookName(b, seriesOf(b)) : '?' }
   const masters = p.placements.filter(x => x.academic_year === theYear && x.is_master)
+  const strandOf = (pl: CurriculumPlacement): Strand => { const b = p.books.find(x => x.id === pl.book_id); return (b && seriesOf(b)?.strand) || 'other' }
   const cellOf = (key: string) => { const [cls, g] = key.split('|'); return { cls, grade: Number(g) } }
   const activeKey = placing || copying || (open ? (() => { const pl = masters.find(x => x.id === open); return pl ? rowKey(pl.english_class, pl.grade) : null })() : null)
   // Bring the panel into view when it opens (it sits under its row, so this is usually a small nudge or nothing).
@@ -92,26 +95,38 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
         </div>
         {PLACED_ENGLISH_CLASSES.map(cls => (
           <Fragment key={cls}>
-          <div className="grid border-b border-rule last:border-b-0" style={{ gridTemplateColumns: `130px repeat(${GRADES.length}, minmax(0, 1fr))` }}>
-            <div className="px-3 py-2 flex items-start gap-2 pt-3">
+          {(() => {
+            // The subjects this class has any book in this year: one grid row each, then a row for + Place and Copy.
+            const row = masters.filter(x => x.english_class === cls)
+            const lanes = LANE_ORDER.filter(st => row.some(x => strandOf(x) === st))
+            return (
+          <div className="grid border-b border-rule last:border-b-0" style={{ gridTemplateColumns: `130px repeat(${GRADES.length}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${lanes.length}, auto) 1fr` }}>
+            <div className="px-3 py-2 flex items-start gap-2 pt-3" style={{ gridRow: `1 / span ${lanes.length + 1}` }}>
               <span className="w-2.5 h-2.5 rounded-full mt-1 shrink-0" style={{ background: classDot(cls as any) }} />
               <span className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink">{cls}</span>
             </div>
-            {GRADES.map(grade => {
+            {GRADES.map((grade, gi) => {
               const key = rowKey(cls, grade)
-              const mine = masters.filter(x => x.english_class === cls && x.grade === grade).sort((a, b) => TERMS.indexOf(a.term) - TERMS.indexOf(b.term))
+              const mine = row.filter(x => x.grade === grade).sort((a, b) => TERMS.indexOf(a.term) - TERMS.indexOf(b.term))
               const active = activeKey === key
+              const cell = `border-l border-rule px-1.5 ${active ? 'bg-paper-2' : ''}`
               return (
-                <div key={key} className={`border-l border-rule p-1.5 flex flex-col gap-1 min-h-[64px] ${active ? 'bg-paper-2' : ''}`}>
-                  {mine.map(chip)}
-                  <div className="flex gap-1 mt-auto pt-0.5">
+                <Fragment key={key}>
+                  {lanes.map((st, li) => (
+                    <div key={st} className={`${cell} pt-1.5 flex flex-col gap-1`} style={{ gridColumn: gi + 2, gridRow: li + 1 }}>
+                      {mine.filter(x => strandOf(x) === st).map(chip)}
+                    </div>
+                  ))}
+                  <div className={`${cell} pb-1.5 pt-1 flex gap-1 items-end ${lanes.length ? '' : 'min-h-[64px]'}`} style={{ gridColumn: gi + 2, gridRow: lanes.length + 1 }}>
                     <button onClick={() => { setPlacing(placing === key ? null : key); setCopying(null); setOpen(null) }} className={`h-6 px-1.5 rounded text-[length:calc(11.5px*var(--ts))] inline-flex items-center gap-1 ${placing === key ? 'bg-ink text-paper' : 'text-ink-3 hover:text-ink hover:bg-paper-2'}`}><Plus size={10} />{ko ? '배치' : 'Place'}</button>
                     <button onClick={() => { setCopying(copying === key ? null : key); setPlacing(null); setOpen(null) }} className={`h-6 px-1.5 rounded text-[length:calc(11.5px*var(--ts))] inline-flex items-center ${copying === key ? 'bg-ink text-paper' : 'text-ink-3 hover:text-ink hover:bg-paper-2'}`} title={ko ? '다른 곳에서 복사' : 'Copy another grade\u2019s books here'}><Copy size={10} /></button>
                   </div>
-                </div>
+                </Fragment>
               )
             })}
           </div>
+            )
+          })()}
           {/* The opened book, or the copy form, right under the row that was clicked. */}
           {(copying || opened) && activeKey && cellOf(activeKey).cls === cls && (
         <div ref={panelRef} className="border-b border-rule bg-paper-2 p-3 flex flex-col gap-2">
