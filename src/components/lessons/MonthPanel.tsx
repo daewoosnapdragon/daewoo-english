@@ -1,14 +1,16 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import Link from 'next/link'
+import { Check, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import type { BookGroup, Card } from '@/lib/monthPanel'
 
 // ─── Due in {Month}: the units the class's plan has for the month, book by book ───
 // A card is dragged onto a day, or clicked and then a day clicked. Live units
-// first, then the ones coming next (greyed, still usable), then the placed
-// ones, faded. Nothing here writes; the page does, when a unit is added or
-// one of the teacher's own units (the My units book) is deleted.
+// first, then the ones coming next (dashed outline, still usable), then the
+// placed ones (no box, quieter text, "Placed" with a tick). Nothing here
+// writes; the page does, when a unit is added or one of the teacher's own
+// units (the My units book) is deleted.
 
 export const cardKey = (c: Card) => `${c.placementId}|${c.unitId}`
 
@@ -33,26 +35,31 @@ export interface MonthPanelProps {
   failed?: boolean
   showPlaced: boolean
   onShowPlaced: (v: boolean) => void
+  /** Class plans for this class and grade, where units not on the plan are added. */
+  classPlansHref?: string
 }
 
-export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, onAddOwn, ownBooks, onDeleteOwn, loading, failed, showPlaced, onShowPlaced }: MonthPanelProps) {
+export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, onAddOwn, ownBooks, onDeleteOwn, loading, failed, showPlaced, onShowPlaced, classPlansHref }: MonthPanelProps) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [weeks, setWeeks] = useState('1')
   const [lines, setLines] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [nameErr, setNameErr] = useState(false)   // no name yet: said under the name box
+  const nameBox = useRef<HTMLInputElement>(null)
+  const ids = useId()
   const [deleting, setDeleting] = useState<string | null>(null)   // the card being deleted
   const remove = async (c: Card) => {
     if (!onDeleteOwn || deleting) return
     setDeleting(cardKey(c))
     try { await onDeleteOwn(c) } finally { setDeleting(null) }
   }
-  const closeForm = () => { setAdding(false); setName(''); setWeeks('1'); setLines(''); setErr(null) }
+  const closeForm = () => { setAdding(false); setName(''); setWeeks('1'); setLines(''); setErr(null); setNameErr(false) }
   const submit = async () => {
     if (!onAddOwn || busy) return
-    if (!name.trim()) { setErr('Give the unit a name'); return }
-    setBusy(true); setErr(null)
+    if (!name.trim()) { setNameErr(true); setErr(null); nameBox.current?.focus(); return }
+    setBusy(true); setErr(null); setNameErr(false)
     try {
       const e = await onAddOwn({ name: name.trim(), weeks: Number(weeks) || 1, lines: lines.split(/\r?\n/).map(l => l.trim()).filter(Boolean) })
       if (e) setErr(e); else closeForm()
@@ -104,7 +111,7 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
                 const picked = !!picking && cardKey(picking) === cardKey(c)
                 return (
                   <div key={cardKey(c)}>
-                    {i === firstNext && <div className="px-2.5 pt-1.5 text-[length:calc(11px*var(--ts))] uppercase tracking-wide text-ink-3">coming next</div>}
+                    {i === firstNext && <div className="px-2.5 pt-1.5 text-[length:calc(12px*var(--ts))] font-semibold text-ink-3">Coming next</div>}
                     <div
                       draggable
                       data-first-live={firstLive && cardKey(firstLive) === cardKey(c) ? '1' : undefined}
@@ -114,28 +121,44 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
                       role="button" tabIndex={0} aria-pressed={picked}
                       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(picked ? null : c) } }}
                       title={`${c.badge ? `${c.badge} · ` : ''}${c.name}`}
-                      className={`group mx-2 my-1 px-2 py-1.5 rounded-md border bg-white cursor-grab active:cursor-grabbing select-none transition-colors ${
-                        picked ? 'border-accent ring-2 ring-accent/50' : 'border-border hover:border-rule-2'
-                      } ${c.state === 'placed' ? 'opacity-40' : c.state === 'next' ? 'opacity-70 bg-paper-2' : ''}`}>
+                      className={`group mx-2 my-1 px-2 py-1.5 rounded-md border cursor-grab active:cursor-grabbing select-none transition-colors ${
+                        picked ? 'border-accent ring-2 ring-accent/50 bg-white'
+                          // Live: a raised card. Coming next: dashed outline, no fill. Placed: no box at all, a tick below.
+                          : c.state === 'next' ? 'border-dashed border-rule-2 bg-transparent hover:border-ink-3'
+                          : c.state === 'placed' ? 'border-transparent bg-transparent hover:border-rule'
+                          : 'border-border bg-white hover:border-rule-2'
+                      }`}>
                       <div className="flex items-baseline gap-2">
                         {c.badge && <span className="shrink-0 text-[length:calc(11px*var(--ts))] text-ink-3 min-w-[40px]">{c.badge}</span>}
-                        <span className={`flex-1 min-w-0 text-[length:calc(12px*var(--ts))] leading-snug ${c.state === 'next' ? 'text-ink-2' : 'text-ink'}`}>{c.name}</span>
+                        <span className={`flex-1 min-w-0 text-[length:calc(12px*var(--ts))] leading-snug ${c.state === 'live' || picked ? 'text-ink' : c.state === 'next' ? 'text-ink-2' : 'text-ink-3'}`}>{c.name}</span>
                         {own && (
                           <button type="button" draggable={false} aria-label={`Delete ${c.name}`} title={`Delete ${c.name}`} disabled={!!deleting}
                             onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()}
                             onKeyDown={e => e.stopPropagation()}
                             onClick={e => { e.stopPropagation(); void remove(c) }}
-                            className={`shrink-0 self-center p-0.5 -my-0.5 rounded text-ink-3 hover:text-ink hover:bg-paper-2 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:cursor-wait ${deleting === cardKey(c) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                            className={`shrink-0 self-center w-6 h-6 -my-1 -mr-1 inline-flex items-center justify-center rounded text-ink-3 hover:text-ink hover:bg-paper-2 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:cursor-wait ${deleting === cardKey(c) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
                             <Trash2 size={12} aria-hidden />
                           </button>
                         )}
                       </div>
-                      {c.n > 0 && <div className="text-right text-[length:calc(11px*var(--ts))] whitespace-nowrap text-ink-3">Planned on {c.n} {c.n === 1 ? 'day' : 'days'}</div>}
+                      {(c.n > 0 || c.state === 'placed') && (
+                        <div className="flex items-center gap-2 text-[length:calc(11px*var(--ts))] whitespace-nowrap text-ink-3">
+                          {c.state === 'placed' && <span className="inline-flex items-center gap-0.5 font-semibold text-good"><Check size={11} strokeWidth={2.5} aria-hidden />Placed</span>}
+                          {c.n > 0 && <span className="ml-auto">Planned on {c.n} {c.n === 1 ? 'day' : 'days'}</span>}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )
               })}
-              {g.notOnPlan > 0 && <div className="px-2.5 pt-1 text-[length:calc(11px*var(--ts))] text-ink-3 leading-snug">+ {g.notOnPlan} more not on the plan · add them on Class plans</div>}
+              {g.notOnPlan > 0 && (
+                <div className="px-2.5 pt-1 text-[length:calc(12px*var(--ts))] text-ink-3 leading-snug">
+                  + {g.notOnPlan} more not on the plan ·{' '}
+                  {classPlansHref
+                    ? <Link href={classPlansHref} className="font-semibold text-accent underline underline-offset-2 hover:text-accent-hover">add them on Class plans</Link>
+                    : 'add them on Class plans'}
+                </div>
+              )}
             </div>
           )
         })}
@@ -146,9 +169,13 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
             <button onClick={() => setAdding(true)} className="text-[length:calc(11.5px*var(--ts))] font-semibold text-ink-2 hover:text-ink">+ My own unit</button>
           ) : (
             <form onSubmit={e => { e.preventDefault(); submit() }} onKeyDown={e => { if (e.key === 'Escape' && !busy) { e.preventDefault(); e.stopPropagation(); closeForm() } }} className="flex flex-col gap-1.5 text-[length:calc(11.5px*var(--ts))] text-ink-2">
-              <label className="flex flex-col gap-0.5">Unit name
-                <input value={name} onChange={e => setName(e.target.value)} disabled={busy} autoFocus className="px-2 py-1 rounded border border-border bg-white text-ink" />
-              </label>
+              <div className="flex flex-col gap-0.5">
+                <label htmlFor={`${ids}-name`}>Unit name</label>
+                <input id={`${ids}-name`} ref={nameBox} value={name} onChange={e => { setName(e.target.value); if (nameErr && e.target.value.trim()) setNameErr(false) }} disabled={busy} autoFocus
+                  aria-invalid={nameErr || undefined} aria-describedby={nameErr ? `${ids}-name-err` : undefined}
+                  className={`px-2 py-1 rounded border bg-white text-ink ${nameErr ? 'border-warn' : 'border-border'}`} />
+                {nameErr && <span id={`${ids}-name-err`} role="alert" className="text-warn">Give the unit a name</span>}
+              </div>
               <label className="flex flex-col gap-0.5">How long
                 <select value={weeks} onChange={e => setWeeks(e.target.value)} disabled={busy} className="px-2 py-1 rounded border border-border bg-white text-ink">
                   {[['0.5', '½'], ['1', '1'], ['1.5', '1½'], ['2', '2'], ['3', '3'], ['4', '4']].map(([v, l]) => <option key={v} value={v}>{l} {v === '1' || v === '0.5' ? 'week' : 'weeks'}</option>)}

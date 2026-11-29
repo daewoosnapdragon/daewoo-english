@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { monthCards, touchesMonth } from '../monthPanel'
+import { dayOffMessage, monthCards, touchesMonth } from '../monthPanel'
 import type { ClassBook, BookUnit } from '../planLinks'
 import type { CurriculumPacing } from '../curriculumPacing'
 
@@ -78,4 +78,10 @@ describe('monthCards', () => {
     expect(g.cards).toHaveLength(2)
     expect(g.notOnPlan).toBe(8)
   })
+})
+
+describe('dayOffMessage', () => {
+  it('names the calendar day off when there is one', () => expect(dayOffMessage(3, { offTitle: 'Chuseok', noClassWeekday: 'Wednesday' })).toBe('Chuseok: no Grade 3 class that day'))
+  it('says the weekday when the grade has no class that day', () => expect(dayOffMessage(3, { noClassWeekday: 'Wednesday' })).toBe('No Grade 3 class on Wednesdays'))
+  it('falls back to a plain off', () => expect(dayOffMessage('5', { offTitle: '  ' })).toBe('That day is off for Grade 5'))
 })

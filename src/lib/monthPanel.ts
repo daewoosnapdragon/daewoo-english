@@ -69,3 +69,15 @@ export function monthCards(input: {
     return { book, cards, notOnPlan: Math.max(0, input.unitsInBook(book.book_id) - cards.length) }
   })
 }
+
+/**
+ * Why a unit cannot go on a day, in plain words, for the toast after a click or drop there:
+ * the school calendar's name for the day when it has one, else the grade's weekday with no class,
+ * else a plain "off".
+ */
+export function dayOffMessage(grade: number | string, why: { offTitle?: string | null; noClassWeekday?: string | null }): string {
+  const title = why.offTitle?.trim()
+  if (title) return `${title}: no Grade ${grade} class that day`
+  if (why.noClassWeekday) return `No Grade ${grade} class on ${why.noClassWeekday}s`
+  return `That day is off for Grade ${grade}`
+}

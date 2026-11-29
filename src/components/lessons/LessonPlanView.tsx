@@ -17,7 +17,7 @@ import { fetchFixedDays, fetchPlanDays, saveDays } from '@/lib/lessonSyncData'
 import { HALVES, academicYears, masterRows, termDates } from '@/lib/curriculumPacing'
 import { loadAwayDays } from '@/lib/calendarDays'
 import { addObjective, booksForLabel, copiedRow, escapeHtml, linkedRow, markAt, shiftMarks, withContent, withUnitRow, type BankLine, type RowMarks, type UnitMatch } from '@/lib/planLinks'
-import { monthCards, type Card } from '@/lib/monthPanel'
+import { dayOffMessage, monthCards, type Card } from '@/lib/monthPanel'
 import { MY_UNITS, addOwnUnit, deleteOwnUnit, rememberLine } from '@/lib/curriculumPlacementsData'
 import { useClassDrift } from '@/components/curriculum-planner/useClassDrift'
 import { useClassBooks } from './useClassBooks'
@@ -723,12 +723,27 @@ function ParentCalendarView() {
   // clicked) onto a day. A unit lands as a new row after the day's rows, with
   // the Students will lines the teacher ticks. Only those writes, each through
   // writeDays' stale check; nothing on load, no row the panel did not add.
-  useEffect(() => { try { const v = localStorage.getItem(PANEL_OPEN_KEY); if (v === '1' || v === '0') setPanelPref(v === '1') } catch { /* private mode */ } }, [])
-  const togglePanel = () => { const v = !panelOpen; setPanelPref(v); try { localStorage.setItem(PANEL_OPEN_KEY, v ? '1' : '0') } catch { /* private mode */ } }
+  // A choice made on this device wins; with none, a phone-width screen starts folded so the five days keep their room.
+  useEffect(() => {
+    let v: string | null = null
+    try { v = localStorage.getItem(PANEL_OPEN_KEY) } catch { /* private mode */ }
+    if (v === '1' || v === '0') setPanelPref(v === '1')
+    else if (window.innerWidth < 900) setPanelPref(false)
+  }, [])
+  // Folding the panel also stops click-to-place and any drag, so no hidden pick is left behind.
+  const togglePanel = () => {
+    const v = !panelOpen; setPanelPref(v)
+    setPicking(null); setDragging(null); setDragOver(null); offOver.current = null
+    try { localStorage.setItem(PANEL_OPEN_KEY, v ? '1' : '0') } catch { /* private mode */ }
+  }
   const [showPlaced, setShowPlaced] = useState(true)
   const [dragging, setDragging] = useState<Card | null>(null)
   const [picking, setPicking] = useState<Card | null>(null)
   const [dragOver, setDragOver] = useState<string | null>(null)
+  // The day off a drag is over (a drop there is refused by the browser), so letting go there can say why.
+  const offOver = useRef<{ date: string; weekday: number } | null>(null)
+  // The day a unit was placed on by keyboard, so focus goes back to it when the pop-up closes.
+  const dropFrom = useRef<HTMLElement | null>(null)
   const [dropAt, setDropAt] = useState<{ card: Card; date: string; anchor: { top: number; left: number; right: number; bottom: number } } | null>(null)
   // Lines written in the pop-up this visit, offered again on the unit's next day before the bank reloads.
   const [ownLines, setOwnLines] = useState<Record<string, BankLine[]>>({})
@@ -782,8 +797,17 @@ function ParentCalendarView() {
   const ownBooks = useMemo(() => new Set(classBooks.filter(b => planner.books.find(x => x.id === b.book_id)?.title === MY_UNITS).map(b => b.book_id)), [classBooks, planner.books])
   /** A day the panel cannot place on: a day off or trip for the grade, or a weekday the grade has no class. */
   const panelDayOff = (date: string, weekday: number) => blockedDays[date]?.kind === 'off' || isNoClassDay(selectedGrade, weekday)
-  const openDrop = (card: Card, date: string, weekday: number, el: HTMLElement) => {
-    if (loading || panelDayOff(date, weekday)) return
+  /** Says why a unit cannot go on a day off: the calendar's name for it when there is one. */
+  const toastDayOff = (date: string, weekday: number) => {
+    const off = blockedDays[date]?.kind === 'off' ? blockedDays[date].title : null
+    showToast(dayOffMessage(selectedGrade, { offTitle: off, noClassWeekday: isNoClassDay(selectedGrade, weekday) ? DAY_NAMES[weekday - 1] : null }), { tone: 'info' })
+  }
+  /** After the pop-up: focus goes back to the day it came from when that day still takes focus (placing by keyboard). */
+  const refocusDay = () => { const el = dropFrom.current; dropFrom.current = null; if (el) requestAnimationFrame(() => { if (el.isConnected && el.tabIndex >= 0) el.focus() }) }
+  const openDrop = (card: Card, date: string, weekday: number, el: HTMLElement, byKey = false) => {
+    if (loading) { showToast('The month is still loading. Try again in a moment.', { tone: 'info' }); return }
+    if (panelDayOff(date, weekday)) { toastDayOff(date, weekday); return }
+    dropFrom.current = byKey ? el : null
     const r = el.getBoundingClientRect()
     setDropAt({ card, date, anchor: { top: r.top, left: r.left, right: r.right, bottom: r.bottom } })
   }
@@ -1168,7 +1192,9 @@ ${pages.join('\n')}
         {canEdit && (
           <MonthPanel groups={groups} month={MONTH_NAMES[month]} open={panelOpen} onToggle={togglePanel}
             picking={picking} onPick={c => setPicking(c)}
-            onDragStart={c => { setPicking(null); setDragging(c) }} onDragEnd={() => { setDragging(null); setDragOver(null) }}
+            onDragStart={c => { setPicking(null); offOver.current = null; setDragging(c) }}
+            onDragEnd={() => { const o = offOver.current; offOver.current = null; setDragging(null); setDragOver(null); if (o) toastDayOff(o.date, o.weekday) }}
+            classPlansHref={`/curriculum#plans?${new URLSearchParams({ cls: selectedClass, grade: String(selectedGrade), ...(planYear ? { year: planYear } : {}) }).toString()}`}
             onAddOwn={async d => {
               if (!currentTeacher) return 'Sign in to add a unit'
               if (!planYear) return 'No school year covers this month yet'
@@ -1191,8 +1217,18 @@ ${pages.join('\n')}
             loading={panelLoading} failed={panelFailed}
             showPlaced={showPlaced} onShowPlaced={setShowPlaced} />
         )}
+        <div className="flex-1 min-w-0">
+        {/* Click-to-place: which unit is picked and how to stop, above the days (announced when it appears) */}
+        <div role="status" aria-live="polite" className="print:hidden sticky top-20 z-20">
+          {picking && canEdit && (
+            <div className="mb-2 flex items-center gap-3 flex-wrap px-3 py-1.5 rounded-lg border border-accent/40 bg-accent-soft text-ink text-[length:calc(13px*var(--ts))] shadow-sm">
+              <span className="flex-1 min-w-0">Placing <strong className="font-semibold">{picking.name}</strong>: click a day · Esc to stop</span>
+              <button type="button" onClick={() => setPicking(null)} className="px-2.5 py-1 rounded-md border border-rule-2 bg-white text-ink-2 hover:text-ink font-semibold text-[length:calc(12px*var(--ts))]">Stop</button>
+            </div>
+          )}
+        </div>
         {/* Month grid */}
-        <div className="flex-1 min-w-0 border border-border rounded-xl overflow-hidden shadow-sm">
+        <div className="border border-border rounded-xl overflow-hidden shadow-sm">
           {/* Column headers */}
           <div className="grid grid-cols-5 bg-surface-alt border-b border-border">
             {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].map(d => (
@@ -1221,6 +1257,9 @@ ${pages.join('\n')}
                   if (isOff) {
                     return (
                       <div key={di} title={`${blocked.title} · from the school calendar`}
+                        onClick={() => { if (picking) toastDayOff(day.date, di + 1) }}
+                        onDragOver={() => { if (dragging) offOver.current = { date: day.date, weekday: di + 1 } }}
+                        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null) && offOver.current?.date === day.date) offOver.current = null }}
                         className="border-r border-border last:border-r-0 min-h-[140px] p-3 flex flex-col items-center justify-center text-center gap-1"
                         style={{ backgroundImage: 'repeating-linear-gradient(135deg, rgb(var(--good-soft)) 0 8px, rgb(var(--paper-2)) 8px 10px)' }}>
                         <span className="text-[length:calc(12px*var(--ts))] font-bold text-ink-2">{DAY_SHORT[di]} {month + 1}/{day.dayNum}</span>
@@ -1237,16 +1276,29 @@ ${pages.join('\n')}
                     )
                   }
                   const over = dragOver === day.date && !noG5
+                  // While a unit is picked or dragged, the days it can go on get a quiet accent tint and dashed outline; days off stay hatched.
+                  const placeable = canEdit && !!(picking || dragging) && !noG5 && !loading
+                  const keyPlace = canEdit && !!picking && !noG5
+                  const placeLabel = picking ? `Place ${picking.name} on ${DAY_SHORT[di]} ${day.dayNum} ${MONTH_NAMES[month]}` : undefined
                   return (
                     <div key={di}
-                      onClick={e => { if (picking) { if (!noG5) openDrop(picking, day.date, di + 1, e.currentTarget); return } openDayWeek(wi) }}
-                      onDragOver={e => { if (!dragging || noG5) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (dragOver !== day.date) setDragOver(day.date) }}
-                      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(cur => cur === day.date ? null : cur) }}
-                      onDrop={e => { if (!dragging) return; e.preventDefault(); const card = cardOf(e.dataTransfer.getData('text')) || dragging; setDragging(null); setDragOver(null); if (!noG5) openDrop(card, day.date, di + 1, e.currentTarget) }}
+                      onClick={e => { if (picking) { openDrop(picking, day.date, di + 1, e.currentTarget); return } openDayWeek(wi) }}
+                      role={keyPlace ? 'button' : undefined} tabIndex={keyPlace ? 0 : undefined} aria-label={keyPlace ? placeLabel : undefined}
+                      onKeyDown={keyPlace ? e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openDrop(picking!, day.date, di + 1, e.currentTarget, true) } } : undefined}
+                      onDragOver={e => {
+                        if (!dragging) return
+                        if (noG5) { offOver.current = { date: day.date, weekday: di + 1 }; return }
+                        offOver.current = null
+                        e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; if (dragOver !== day.date) setDragOver(day.date)
+                      }}
+                      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setDragOver(cur => cur === day.date ? null : cur); if (offOver.current?.date === day.date) offOver.current = null } }}
+                      onDrop={e => { if (!dragging) return; e.preventDefault(); const card = cardOf(e.dataTransfer.getData('text')) || dragging; setDragging(null); setDragOver(null); offOver.current = null; openDrop(card, day.date, di + 1, e.currentTarget) }}
                       style={panelOn && noG5 ? { backgroundImage: 'repeating-linear-gradient(135deg, rgb(var(--paper-2)) 0 6px, transparent 6px 12px)' } : undefined}
-                      className={`border-r border-border last:border-r-0 min-h-[140px] p-3 transition-all ${
-                        canEdit && !(picking && noG5) ? 'cursor-pointer hover:bg-paper-2/60' : ''
-                      } ${over ? 'bg-accent-soft/50 ring-2 ring-inset ring-accent' : isToday ? 'bg-accent-soft/30 ring-2 ring-inset ring-accent/40' : blocked?.kind === 'exam' ? 'bg-warn-soft/60' : 'bg-white'}`}>
+                      className={`border-r border-border last:border-r-0 min-h-[140px] p-3 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:[outline-offset:-3px] ${
+                        canEdit && !(picking && noG5) ? (placeable ? 'cursor-pointer hover:bg-accent-soft/60' : 'cursor-pointer hover:bg-paper-2/60') : ''
+                      } ${over ? 'bg-accent-soft/50 ring-2 ring-inset ring-accent'
+                        : placeable ? `bg-accent-soft/25 outline-dashed outline-1 outline-accent/60 [outline-offset:-5px]${isToday ? ' ring-2 ring-inset ring-accent/40' : ''}`
+                        : isToday ? 'bg-accent-soft/30 ring-2 ring-inset ring-accent/40' : blocked?.kind === 'exam' ? 'bg-warn-soft/60' : 'bg-white'}`}>
                       {/* Day header */}
                       <div className={`text-[length:calc(12px*var(--ts))] font-bold mb-2 pb-1.5 border-b flex items-center justify-between ${isToday ? 'text-accent border-accent/30' : 'text-ink-3 border-border/40'}`}>
                         <span>{DAY_SHORT[di]} <span className="text-text-primary font-extrabold">{month + 1}/{day.dayNum}</span></span>
@@ -1481,6 +1533,7 @@ ${pages.join('\n')}
           })}
         </div>
         </div>
+        </div>
       </div>
 
       {/* After a drop (or a click in click-to-place): which Students will lines go with the unit */}
@@ -1490,8 +1543,8 @@ ${pages.join('\n')}
         const extra = (ownLines[d.card.unitId] || []).filter(o => !d.card.bank.some(b => b.text === o.text))
         return (
           <DropPopup key={`${d.date}|${cardKey(d.card)}`} card={{ ...d.card, bank: [...d.card.bank, ...extra] }} date={d.date} anchor={d.anchor} bookName={book?.name}
-            onAdd={lines => { setDropAt(null); addUnitRow(d.date, d.card, lines) }}
-            onCancel={() => setDropAt(null)} />
+            onAdd={lines => { setDropAt(null); refocusDay(); addUnitRow(d.date, d.card, lines) }}
+            onCancel={() => { setDropAt(null); refocusDay() }} />
         )
       })()}
 
