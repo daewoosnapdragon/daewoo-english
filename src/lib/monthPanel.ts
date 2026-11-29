@@ -1,20 +1,9 @@
-import { bookPattern, type LinkedDay, type PlanDay } from '@/lib/lessonSync'
+import type { LinkedDay } from '@/lib/lessonSync'
 import { addDays, type CurriculumPacing } from '@/lib/curriculumPacing'
 import type { BankLine, BookUnit, ClassBook } from '@/lib/planLinks'
 
-export interface Card { placementId: string; unitId: string; badge: string; name: string; N: number; n: number; state: 'live' | 'next' | 'placed'; carryOver: number; bank: BankLine[] }
+export interface Card { placementId: string; unitId: string; badge: string; name: string; n: number; state: 'live' | 'next' | 'placed'; bank: BankLine[] }
 export interface BookGroup { book: ClassBook; cards: Card[]; notOnPlan: number }
-
-/** How many weekdays a book was taught in its latest full week (no day off) up to a Monday, else the grade's school days. */
-export function daysPerWeek(weeks: Record<string, (PlanDay | null)[]>, placementId: string, upToMonday: string, dayOff: (date: string) => boolean, schoolDays: number): number {
-  const mondays = Object.keys(weeks).filter(m => m <= upToMonday).sort().reverse()
-  for (const m of mondays) {
-    if ([0, 1, 2, 3, 4].some(i => dayOff(addDays(m, i)))) continue
-    const days = bookPattern(weeks[m]).get(placementId)
-    if (days && days.length) return days.length
-  }
-  return schoolDays
-}
 
 /** The teaching weeks a span covers: floor(start) to ceil(start + weeks) - 1 (a half-week touches its whole week). */
 function weekRange(span: { start: number; weeks: number }): [number, number] {
@@ -41,7 +30,6 @@ export function monthCards(input: {
   linked: LinkedDay[]
   monthFirst: string
   monthLast: string
-  dpw: (placementId: string) => number
   /** How many units the book has in all (classBooks keeps only the planned ones when the book has pacing rows). */
   unitsInBook: (bookId: string) => number
 }): BookGroup[] {
@@ -51,8 +39,9 @@ export function monthCards(input: {
     const rows = (input.rows.get(pid) || []).slice().sort((a, b) => a.sort_order - b.sort_order)
     const drawn = input.drawn.get(pid)
     const byId = new Map<string, BookUnit>(book.units.map(u => [u.id, u]))
-    const dpw = input.dpw(pid)
     const live: Card[] = [], next: Card[] = [], placed: Card[] = []
+    // Each unit with its drawn span and the distinct days linked to it, in plan order.
+    const items: { u: BookUnit; w: number; start: number; n: number }[] = []
     let at = drawn ? drawn.start : 0
     rows.forEach((row, i) => {
       const u = byId.get(row.unit_id)
@@ -60,19 +49,20 @@ export function monthCards(input: {
       const start = at
       at += w + (drawn?.reviews?.[i] ?? 0)
       if (!u || !drawn) return
-      const N = Math.max(1, Math.round(w * dpw))
       const mine = input.linked.filter(d => d.unit_id === u.id && (!d.placement_id || d.placement_id === pid))
-      const n = new Set(mine.map(d => d.date)).size
-      const before = new Set(mine.filter(d => d.date < monthFirst).map(d => d.date)).size
-      const carryOver = before > 0 ? Math.max(0, N - n) : 0
+      items.push({ u, w, start, n: new Set(mine.map(d => d.date)).size })
+    })
+    items.forEach(({ u, w, start, n }, i) => {
+      // Placed once the class has moved on: a later unit has at least one planned day.
+      const isPlaced = items.slice(i + 1).some(x => x.n > 0)
       let state: Card['state']
-      if (n >= N) state = 'placed'
+      if (isPlaced) state = 'placed'
       else if (w > 0 && touchesMonth({ start, weeks: w }, mondays, monthFirst, monthLast)) state = 'live'
       else if (w > 0) {
         const last = mondays[weekRange({ start, weeks: w })[1]]
         state = last && addDays(last, 4) < monthFirst ? 'live' : 'next'
       } else state = 'next'
-      const card: Card = { placementId: pid, unitId: u.id, badge: u.badge, name: u.name, N, n, state, carryOver, bank: u.objectives }
+      const card: Card = { placementId: pid, unitId: u.id, badge: u.badge, name: u.name, n, state, bank: u.objectives }
       ;(state === 'live' ? live : state === 'next' ? next : placed).push(card)
     })
     const cards = [...live, ...next, ...placed]

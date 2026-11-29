@@ -89,7 +89,6 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
             <div key={g.book.placement_id} className="border-l-4 my-1.5 pb-1" style={{ borderLeftColor: g.book.color }}>
               <div className="px-2.5 pt-1 pb-1 text-[length:calc(12.5px*var(--ts))] font-bold text-ink">{g.book.name}</div>
               {cards.map((c, i) => {
-                const done = c.n >= c.N
                 const picked = !!picking && cardKey(picking) === cardKey(c)
                 return (
                   <div key={cardKey(c)}>
@@ -106,12 +105,11 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
                       className={`mx-2 my-1 px-2 py-1.5 rounded-md border bg-white cursor-grab active:cursor-grabbing select-none transition-colors ${
                         picked ? 'border-accent ring-2 ring-accent/50' : 'border-border hover:border-rule-2'
                       } ${c.state === 'placed' ? 'opacity-40' : c.state === 'next' ? 'opacity-70 bg-paper-2' : ''}`}>
-                      {c.carryOver > 0 && !done && <div className="text-[length:calc(11px*var(--ts))] font-semibold text-warn mb-0.5">{c.carryOver} {c.carryOver === 1 ? 'day' : 'days'} left</div>}
                       <div className="flex items-baseline gap-2">
                         {c.badge && <span className="shrink-0 text-[length:calc(11px*var(--ts))] text-ink-3 min-w-[40px]">{c.badge}</span>}
                         <span className={`flex-1 min-w-0 text-[length:calc(12px*var(--ts))] leading-snug ${c.state === 'next' ? 'text-ink-2' : 'text-ink'}`}>{c.name}</span>
                       </div>
-                      <div className={`text-right text-[length:calc(11px*var(--ts))] whitespace-nowrap ${done ? 'text-good font-semibold' : 'text-ink-3'}`}>{done ? '✓ ' : ''}{c.n} of {c.N} days</div>
+                      {c.n > 0 && <div className="text-right text-[length:calc(11px*var(--ts))] whitespace-nowrap text-ink-3">Planned on {c.n} {c.n === 1 ? 'day' : 'days'}</div>}
                     </div>
                   </div>
                 )

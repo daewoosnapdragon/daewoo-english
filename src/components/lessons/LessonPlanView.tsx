@@ -17,7 +17,7 @@ import { fetchFixedDays, fetchPlanDays, saveDays } from '@/lib/lessonSyncData'
 import { HALVES, academicYears, masterRows, termDates } from '@/lib/curriculumPacing'
 import { loadAwayDays } from '@/lib/calendarDays'
 import { addObjective, booksForLabel, copiedRow, escapeHtml, linkedRow, markAt, shiftMarks, withContent, withUnitRow, type BankLine, type RowMarks, type UnitMatch } from '@/lib/planLinks'
-import { daysPerWeek, monthCards, type Card } from '@/lib/monthPanel'
+import { monthCards, type Card } from '@/lib/monthPanel'
 import { addOwnUnit, rememberLine } from '@/lib/curriculumPlacementsData'
 import { useClassDrift } from '@/components/curriculum-planner/useClassDrift'
 import { useClassBooks } from './useClassBooks'
@@ -745,13 +745,13 @@ function ParentCalendarView() {
   const yFrom = drift.yw.spring[0]?.monday || drift.yw.fall[0]?.monday || ''
   const yTo = drift.yw.fall[drift.yw.fall.length - 1]?.friday || drift.yw.spring[drift.yw.spring.length - 1]?.friday || ''
   const yearKey = `${selectedClass}|${selectedGrade}|${planYear}|${yFrom}|${yTo}`
-  const [yearPlan, setYearPlan] = useState<{ key: string; days: Record<string, PlanDay>; away: Set<string> } | null>(null)
+  const [yearPlan, setYearPlan] = useState<{ key: string; days: Record<string, PlanDay> } | null>(null)
   const [yearFailed, setYearFailed] = useState<string | null>(null)
   useEffect(() => {
     if (!panelOn || !planYear || !yFrom || !yTo) return
     let on = true
-    Promise.all([fetchPlanDays(selectedClass, selectedGrade, yFrom, yTo), loadAwayDays(yFrom, yTo, selectedGrade)])
-      .then(([pd, away]) => { if (on) setYearPlan({ key: yearKey, days: pd.days, away: new Set(away.map(a => a.date)) }) })
+    fetchPlanDays(selectedClass, selectedGrade, yFrom, yTo)
+      .then(pd => { if (on) setYearPlan({ key: yearKey, days: pd.days }) })
       .catch(() => { if (on) setYearFailed(yearKey) /* the panel stays empty */ })
     return () => { on = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -763,29 +763,16 @@ function ParentCalendarView() {
   }, [yearPlan, yearKey, dayData, loading])
   const groups = useMemo(() => {
     if (!allDays || !drift.live || !classBooks.length) return []
-    const weekOf: Record<string, (PlanDay | null)[]> = {}
-    for (const [d, c] of Object.entries(allDays)) {
-      const [y, m, dd] = d.split('-').map(Number)
-      const wd = new Date(y, m - 1, dd).getDay()
-      if (wd < 1 || wd > 5) continue
-      const mon = getMondayOf(d)
-      ;(weekOf[mon] ||= [null, null, null, null, null])[wd - 1] = c
-    }
-    // Weeks before the month only, so placing days this month never changes a card's N.
-    const upTo = shiftDate(getMondayOf(monthFirst), -7)
-    const away = yearPlan!.away
-    const schoolDays = 5 - [1, 2, 3, 4, 5].filter(wd => isNoClassDay(selectedGrade, wd)).length
     const rows = new Map(classBooks.map(b => [b.placement_id, masterRows(planner.pacing, b.placement_id).sort((a, b2) => a.sort_order - b2.sort_order)]))
     const drawn = new Map<string, { start: number; weeks: number[]; reviews?: number[] }>()
     for (const b of classBooks) { const pl = planner.placements.find(x => x.id === b.placement_id); if (pl) drawn.set(b.placement_id, drift.drawnOf(pl)) }
     return monthCards({
       books: classBooks, drawn, rows, teachingWeekMondays: drift.teachingWeekMondays(selectedGrade), linked: linkedDays(allDays), monthFirst, monthLast,
-      dpw: pid => daysPerWeek(weekOf, pid, upTo, d => away.has(d), schoolDays),
       unitsInBook: bookId => planner.units.filter(u => u.book_id === bookId).length,
     })
     // drift's functions are new each render; what they read is in these deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allDays, drift.live, drift.anchors, drift.hol, drift.weeks, classBooks, planner.pacing, planner.placements, planner.units, monthFirst, monthLast, selectedGrade, isNoClassDay])
+  }, [allDays, drift.live, drift.anchors, drift.hol, drift.weeks, classBooks, planner.pacing, planner.placements, planner.units, monthFirst, monthLast, selectedGrade])
   /** The panel is still reading the year (or the plan): it says so rather than showing nothing. */
   const panelLoading = panelOn && !!planYear && (planner.loading || !drift.live || (!!yFrom && !!yTo && yearPlan?.key !== yearKey && yearFailed !== yearKey))
   const panelFailed = yearFailed === yearKey
