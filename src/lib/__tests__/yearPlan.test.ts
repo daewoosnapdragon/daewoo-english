@@ -304,3 +304,12 @@ describe('sliding one unit', () => {
     expect(moveUnits([2, 2, 2], 1, 1, 0.3)).toEqual([2.5, 2, 1.5])
   })
 })
+
+describe('whole-week steps', () => {
+  it('moves and spreads in whole weeks when step is 1', () => {
+    expect(moveBoundary([2, 2, 2], 0, 0.6, 1)).toEqual([3, 2, 2])
+    expect(moveBoundary([2, 2], 0, -5, 1)).toEqual([1, 2])
+    expect(moveUnits([2, 2, 2], 1, 1, 1, 1)).toEqual([3, 2, 1])
+    expect(spreadEvenly(5, 2, 1)).toEqual([2, 3])
+  })
+})

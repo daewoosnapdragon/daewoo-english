@@ -8,33 +8,33 @@ import { addDays, mondayOf, termDates, weekList, type CurriculumPlacement, type 
 // pointer is read in columns of the year view; holiday columns are not
 // teaching weeks, so they are skipped. See ClassPlanView.tsx.
 
-const half = (n: number) => Math.round(n * 2) / 2
+const half = (n: number, step = 0.5) => Math.round(n / step) * step
 
 /** `total` weeks shared evenly over `k` units in half weeks: everyone gets the same, the half weeks left over go to units spread down the list. */
-export function spreadEvenly(total: number, k: number): number[] {
+export function spreadEvenly(total: number, k: number, step = 0.5): number[] {
   if (k <= 0) return []
-  const halves = Math.max(k, Math.round(Math.max(0, total) * 2))
+  const halves = Math.max(k, Math.round(Math.max(0, total) / step))
   const base = Math.floor(halves / k), extra = halves - base * k
-  return Array.from({ length: k }, (_, i) => (base + (Math.floor((i + 1) * extra / k) > Math.floor(i * extra / k) ? 1 : 0)) / 2)
+  return Array.from({ length: k }, (_, i) => (base + (Math.floor((i + 1) * extra / k) > Math.floor(i * extra / k) ? 1 : 0)) * step)
 }
 
 /** Moves the line after unit `k` by `delta` weeks: that unit gets longer or shorter (never below half a week) and the units after it move along, keeping their lengths. */
-export function moveBoundary(weeks: number[], k: number, delta: number): number[] {
+export function moveBoundary(weeks: number[], k: number, delta: number, step = 0.5): number[] {
   if (k < 0 || k >= weeks.length) return weeks.slice()
   const out = weeks.slice()
-  out[k] = Math.max(0.5, weeks[k] + half(delta))
+  out[k] = Math.max(step, weeks[k] + half(delta, step))
   return out
 }
 
 /** Slides units `from`..`to` by `delta` weeks, keeping their lengths: the unit before them grows or shrinks to fill, and the
  *  unit after gives the time back (or takes it), so the units after stay where they are. Sliding the last unit moves the book's
  *  end. The first unit stays where the book starts. No unit goes below half a week; moves are in half weeks. */
-export function moveUnits(weeks: number[], from: number, to: number, delta: number): number[] {
+export function moveUnits(weeks: number[], from: number, to: number, delta: number, step = 0.5): number[] {
   const out = weeks.slice()
   if (from <= 0 || from > to || to >= weeks.length) return out
   const hasNext = to + 1 < weeks.length
-  let d = Math.max(half(delta), 0.5 - weeks[from - 1])
-  if (hasNext) d = Math.min(d, weeks[to + 1] - 0.5)
+  let d = Math.max(half(delta, step), step - weeks[from - 1])
+  if (hasNext) d = Math.min(d, weeks[to + 1] - step)
   out[from - 1] = weeks[from - 1] + d
   if (hasNext) out[to + 1] = weeks[to + 1] - d
   return out

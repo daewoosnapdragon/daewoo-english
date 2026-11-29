@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest'
+import { anchoredWeeks, findAnchors, stretchModule, weekLabels, type ClassTap } from '../classDrift'
+import type { CurriculumPacing, CurriculumPlacement } from '../curriculumPacing'
+
+const pl = (id: string, grade: number): CurriculumPlacement => ({ id, book_id: 'b', english_class: 'Daisy', grade, academic_year: '2026', term: 'year', is_master: true, created_by: null, created_at: '', updated_at: '' })
+const row = (placement_id: string, unit_id: string, sort_order: number): CurriculumPacing => ({ id: placement_id + unit_id, placement_id, unit_id, sort_order, weeks: 2, owner: 'master', created_at: '', updated_at: '' })
+const placements = [pl('p3', 3), pl('p4', 4)]
+const pacing = [row('p3', 'u1', 1), row('p3', 'u2', 2), row('p3', 'u3', 3), row('p4', 'x1', 1), row('p4', 'x2', 2)]
+const day = (date: string, unit_id: string, placement_id: string | null = null) => ({ date, unit_id, lesson_id: null, placement_id })
+const base = { placements, pacing, taps: [] as ClassTap[], today: '2026-12-01' }
+const tap = (unit_id: string, week_monday: string): ClassTap => ({ placement_id: 'p3', unit_id, week_monday, set_by_name: 'Kyla', set_at: '2026-11-29' })
+
+describe('findAnchors', () => {
+  it('takes the furthest unit in plan order', () => {
+    const a = findAnchors({ ...base, linked: [{ grade: 3, days: [day('2026-01-12', 'u3'), day('2026-01-19', 'u1')] }] }).get('p3')
+    expect(a).toMatchObject({ unitId: 'u3', monday: '2026-01-12', source: 'plans' })
+  })
+  it('uses the earliest date of that unit', () => {
+    const a = findAnchors({ ...base, linked: [{ grade: 3, days: [day('2026-01-21', 'u3'), day('2026-01-14', 'u3')] }] }).get('p3')
+    expect(a?.monday).toBe('2026-01-12')
+  })
+  it('ignores units not on the plan and rows too far ahead', () => {
+    const a = findAnchors({ ...base, linked: [{ grade: 3, days: [day('2026-11-20', 'zz'), day('2027-01-13', 'u3'), day('2027-02-01', 'u2'), day('2026-11-20', 'u1')] }] }).get('p3')
+    expect(a).toMatchObject({ unitId: 'u1' })
+  })
+  it('matches by placement_id when it is one of the placements, else by unit within the grade', () => {
+    const m = findAnchors({ ...base, linked: [{ grade: 3, days: [day('2026-11-10', 'u3', 'p4'), day('2026-11-10', 'u2', 'other')] }] })
+    expect(m.get('p3')?.unitId).toBe('u2')
+    expect(m.has('p4')).toBe(false)
+    const n = findAnchors({ ...base, linked: [{ grade: 4, days: [day('2026-11-10', 'u3')] }] })
+    expect(n.size).toBe(0)
+  })
+  it('uses a tap when nothing in the plans is after its week', () => {
+    const t = tap('u2', '2026-11-09')
+    const a = findAnchors({ ...base, taps: [t], linked: [] }).get('p3')
+    expect(a).toMatchObject({ unitId: 'u2', monday: '2026-11-09', source: 'tap', setByName: 'Kyla', setAt: '2026-11-29' })
+    const b = findAnchors({ ...base, taps: [t], linked: [{ grade: 3, days: [day('2026-11-15', 'u3')] }] }).get('p3')
+    expect(b?.source).toBe('tap')
+    const c = findAnchors({ ...base, taps: [t], linked: [{ grade: 3, days: [day('2026-11-16', 'u3')] }] }).get('p3')
+    expect(c).toMatchObject({ source: 'plans', unitId: 'u3' })
+  })
+  it('ignores a tap whose unit is not on the plan; empty when nothing', () => {
+    expect(findAnchors({ ...base, taps: [tap('zz', '2026-11-09')], linked: [] }).size).toBe(0)
+    expect(findAnchors({ ...base, linked: [] }).size).toBe(0)
+  })
+})
+
+describe('anchoredWeeks', () => {
+  const w = [2, 2, 2, 2], r = [0, 0, 0, 0]
+  it('stretches the unit before when behind', () => expect(anchoredWeeks(0, w, r, 2, 6)).toEqual({ start: 0, weeks: [2, 4, 2, 2] }))
+  it('shrinks and cuts when ahead', () => {
+    expect(anchoredWeeks(0, w, r, 2, 3).weeks).toEqual([2, 1, 2, 2])
+    expect(anchoredWeeks(0, w, r, 2, 1).weeks).toEqual([1, 0, 2, 2])
+  })
+  it('starts the book at the anchor when first or earlier than the start', () => {
+    expect(anchoredWeeks(0, w, r, 0, 5)).toEqual({ start: 5, weeks: w })
+    expect(anchoredWeeks(4, w, r, 1, 2)).toEqual({ start: 2, weeks: [0, 2, 2, 2] })
+  })
+  it('keeps review weeks', () => expect(anchoredWeeks(0, w, [1, 0, 0, 0], 1, 5).weeks).toEqual([4, 2, 2, 2]))
+})
+
+describe('weekLabels', () => {
+  it('numbers teaching columns per half', () => {
+    expect(weekLabels([
+      { half: 'spring', teaching: true }, { half: 'spring', teaching: false }, { half: 'spring', teaching: true },
+      { half: 'fall', teaching: true }, { half: 'fall', teaching: false }, { half: 'fall', teaching: true },
+    ])).toEqual([1, null, 2, 1, null, 2])
+  })
+})
+
+describe('stretchModule', () => {
+  it('shares the new module total in halves', () => expect(stretchModule([1, 1, 1, 2], 0, 2, 1)).toEqual([1, 1.5, 1.5, 2]))
+  it('clamps to one week', () => expect(stretchModule([1, 1, 1, 2], 0, 2, -9)).toEqual([0.5, 0.5, 0.5, 2]))
+})

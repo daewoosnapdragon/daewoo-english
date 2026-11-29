@@ -1,0 +1,83 @@
+import type { LinkedDay } from '@/lib/lessonSync'
+import { addDays, masterRows, mondayOf, type CurriculumPacing, type CurriculumPlacement } from '@/lib/curriculumPacing'
+import { spreadEvenly } from '@/lib/yearPlan'
+
+// ─── Class plans drift: where the class really is slides a book's plan ────
+// Pure parts: the anchor (from linked lesson-plan rows or a stored tap), the
+// re-anchored weeks, week labels and whole-module stretching.
+
+export interface ClassTap { placement_id: string; unit_id: string; week_monday: string; set_by_name: string; set_at: string }
+export interface Anchor { unitId: string; monday: string; source: 'plans' | 'tap'; setByName?: string; setAt?: string }
+
+const LOOKAHEAD_DAYS = 42
+
+/** Per placement of the shown class: the furthest unit (plan order) with a linked row, at its earliest date's Monday; a tap holds when no plan row follows its week. */
+export function findAnchors(input: { linked: { grade: number; days: LinkedDay[] }[]; taps: ClassTap[]; placements: CurriculumPlacement[]; pacing: CurriculumPacing[]; today: string }): Map<string, Anchor> {
+  const { linked, taps, placements, pacing, today } = input
+  const limit = addDays(today, LOOKAHEAD_DAYS)
+  const ids = new Set(placements.map(p => p.id))
+  const out = new Map<string, Anchor>()
+  for (const p of placements) {
+    const order = new Map<string, number>()
+    masterRows(pacing, p.id).slice().sort((a, b) => a.sort_order - b.sort_order).forEach((r, i) => { if (!order.has(r.unit_id)) order.set(r.unit_id, i) })
+    if (!order.size) continue
+    const mine: { date: string; unit_id: string }[] = []
+    for (const g of linked) {
+      if (g.grade !== p.grade) continue
+      for (const d of g.days) {
+        if (d.date > limit || !order.has(d.unit_id)) continue
+        if (d.placement_id && ids.has(d.placement_id) ? d.placement_id === p.id : true) mine.push({ date: d.date, unit_id: d.unit_id })
+      }
+    }
+    const tap = taps.find(t => t.placement_id === p.id && order.has(t.unit_id))
+    const rows = tap ? mine.filter(r => r.date >= addDays(tap.week_monday, 7)) : mine
+    let best: { unit_id: string; date: string } | null = null
+    for (const r of rows) {
+      if (!best) { best = r; continue }
+      const o = order.get(r.unit_id)!, bo = order.get(best.unit_id)!
+      if (o > bo || (o === bo && r.date < best.date)) best = r
+    }
+    if (best) out.set(p.id, { unitId: best.unit_id, monday: mondayOf(best.date), source: 'plans' })
+    else if (tap) out.set(p.id, { unitId: tap.unit_id, monday: tap.week_monday, source: 'tap', setByName: tap.set_by_name, setAt: tap.set_at })
+  }
+  return out
+}
+
+/** A book's lengths drawn from the anchor: unit `anchorIndex` starts at `anchorStart` (teaching weeks); the unit before stretches or shrinks to meet it, earlier units that would run past are cut (0), later ones keep their lengths. Review weeks keep their length. An anchor earlier than the book's start moves the start. */
+export function anchoredWeeks(start: number, weeks: number[], reviews: number[], anchorIndex: number, anchorStart: number): { start: number; weeks: number[] } {
+  const out = weeks.slice()
+  if (anchorIndex < 0 || anchorIndex >= weeks.length) return { start, weeks: out }
+  if (anchorStart < start || anchorIndex === 0) {
+    for (let i = 0; i < anchorIndex; i++) out[i] = 0
+    return { start: anchorStart, weeks: out }
+  }
+  let rest = anchorStart - start
+  for (let i = 0; i < anchorIndex; i++) rest -= reviews[i] || 0
+  rest = Math.max(0, rest)
+  for (let i = 0; i < anchorIndex; i++) {
+    if (rest <= 0) { out[i] = 0; continue }
+    if (i === anchorIndex - 1) { out[i] = rest; rest = 0 } else { out[i] = Math.min(weeks[i], rest); rest -= out[i] }
+  }
+  return { start, weeks: out }
+}
+
+/** "Week N" for each column: teaching columns count per half, restarting at 1 when the half changes from spring to fall; others get none. */
+export function weekLabels(cols: { half: 'spring' | 'fall'; teaching: boolean }[]): (number | null)[] {
+  let n = 0, prev: 'spring' | 'fall' | null = null
+  return cols.map(c => {
+    if (c.half !== prev) { n = 0; prev = c.half }
+    if (!c.teaching) return null
+    return ++n
+  })
+}
+
+/** Stretches module `from`..`to` by `delta` weeks: the module's total snaps to whole weeks (min 1) and is spread over its stories in half weeks. */
+export function stretchModule(weeks: number[], from: number, to: number, delta: number): number[] {
+  if (from < 0 || from > to || to >= weeks.length) return weeks.slice()
+  let sum = 0
+  for (let i = from; i <= to; i++) sum += weeks[i]
+  const total = Math.max(1, Math.round(sum + delta))
+  const out = weeks.slice()
+  spreadEvenly(total, to - from + 1).forEach((w, i) => { out[from + i] = w })
+  return out
+}
