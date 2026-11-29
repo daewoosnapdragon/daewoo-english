@@ -194,9 +194,11 @@ export async function addOwnBook(d: OwnBookDraft, at: { english_class: string; g
   if (b.error || !b.id) return { bookId: null, placementId: null, error: b.error || 'Could not add the book' }
   const rows = parts.map((t, i) => ({ book_id: b.id, sort_order: i + 1, title: t, default_weeks: 1, source: 'teacher' }))
   const { error: ue } = await supabase.from('curriculum_units').insert(rows)
-  if (ue) return { bookId: b.id, placementId: null, error: ue.message }
+  // A failure after the book exists takes it back out (its units go with it), so a retry does not leave a twin.
+  const undo = async (error: string) => { await supabase.from('curriculum_books').delete().eq('id', b.id); return { bookId: null, placementId: null, error } }
+  if (ue) return undo(ue.message)
   const p = await assignBook({ book_id: b.id, ...at, term: d.term }, teacherId, title)
-  if (p.error) return { bookId: b.id, placementId: p.id, error: p.error }
+  if (p.error) return undo(p.error)
   logActivity('created', `Added ${title} to ${at.english_class} G${at.grade}`, { path: PATH })
   return { bookId: b.id, placementId: p.id, error: null }
 }
