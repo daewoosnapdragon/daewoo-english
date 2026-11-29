@@ -262,7 +262,7 @@ export async function addOwnUnit(
   teacherId: string,
   planner: { placements: CurriculumPlacement[]; books: CurriculumBook[]; series: CurriculumSeries[]; pacing: CurriculumPacing[]; units: CurriculumUnit[]; semesters: SemesterLike[] },
 ): Promise<{ unitId: string | null; placementId: string | null; error: string | null }> {
-  const name = d.name.trim()
+  const name = d.name.split(/\r?\n/)[0].trim()
   if (!name) return { unitId: null, placementId: null, error: 'Give the unit a name' }
   const weeks = Number(d.weeks) || 1
   const label = `${at.english_class} G${at.grade} · ${MY_UNITS}`
@@ -273,7 +273,7 @@ export async function addOwnUnit(
   if (!mine) {
     const covers = (h: 'fall' | 'spring') => { const t = termDates(planner.semesters, at.academic_year, h); return !!t.start && !!t.end && t.start <= at.monthFirst && at.monthFirst <= t.end }
     const term: Term = covers('fall') ? 'fall' : covers('spring') ? 'spring' : 'year'
-    const r = await addOwnBook({ title: MY_UNITS, kind: 'Other', term, parts: name }, at, teacherId, planner.series)
+    const r = await addOwnBook({ title: MY_UNITS, kind: 'Other', term, parts: name }, { english_class: at.english_class, grade: at.grade, academic_year: at.academic_year }, teacherId, planner.series)
     if (r.error || !r.bookId || !r.placementId) return { unitId: null, placementId: null, error: r.error || 'Could not add the book' }
     placementId = r.placementId
     const { data, error } = await supabase.from('curriculum_units').select('*').eq('book_id', r.bookId).eq('title', name).limit(1)

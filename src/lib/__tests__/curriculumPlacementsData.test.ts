@@ -46,9 +46,15 @@ describe('addOwnUnit', () => {
     expect(saveBook).toHaveBeenCalledTimes(1)
     expect((saveBook as any).mock.calls[0][1].title).toBe(MY_UNITS)
     expect((insertsTo('curriculum_placements')[0].arg as any).term).toBe('fall')
+    expect(insertsTo('curriculum_placements')[0].arg).not.toHaveProperty('monthFirst')
     expect(calls.find(c => c.table === 'curriculum_units' && c.op === 'update')?.arg).toMatchObject({ default_weeks: 3 })
     expect(insertsTo('curriculum_pacing')[0].arg).toMatchObject({ placement_id: 'p-new', unit_id: 'u-new', sort_order: 1, weeks: 3 })
     expect(saveObjective).toHaveBeenCalledWith(null, 'u-new', 'Students will name planets.', 0, expect.any(String))
+  })
+
+  it('takes only the first line of a pasted name', async () => {
+    await addOwnUnit({ name: ' Space \nextra', weeks: 1, lines: [] }, at, 't1', base)
+    expect((insertsTo('curriculum_units')[0].arg as any)[0].title).toBe('Space')
   })
 
   it('uses term year when neither half has dates', async () => {
