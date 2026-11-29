@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { findConflicts, conflictText } from '../classConflicts'
+import { findConflicts, conflictText, classFlags, flagLines } from '../classConflicts'
 import type { Conflict } from '../classConflicts'
 import type { CurriculumBook, CurriculumSeries } from '../curriculumCore'
 import type { CurriculumPlacement, Term } from '../curriculumPacing'
@@ -185,5 +185,37 @@ describe('conflictText', () => {
   })
   it('has Korean', () => {
     for (const c of cs) { expect(t(c, true)).toBeTruthy(); expect(t(c, true)).not.toBe(t(c)) }
+  })
+})
+
+describe('classFlags', () => {
+  const name = (id: string) => ({ rb2: 'Rich Reading Basic 2', rb3: 'Rich Reading Basic 3', easy2: 'Easy Reading 2' } as Record<string, string>)[id] ?? id
+  it('lists the flags of a class in words, by grade, naming its own book and the reason', () => {
+    const a4 = pl('Camellia', 4, 'easy2'), a3 = pl('Camellia', 3, 'rb3'), d3 = pl('Daisy', 3, 'rb2'), other = pl('Camellia', 3, 'rb2', 'spring', { academic_year: '2025-26' })
+    const flags = new Map<string, Conflict[]>([
+      [a4.id, [{ kind: 'same-book', otherClass: 'Lily', otherBookId: 'easy2' }]],
+      [a3.id, [{ kind: 'harder-than-above', otherClass: 'Daisy', otherBookId: 'rb2' }]],
+      [d3.id, [{ kind: 'easier-than-below', otherClass: 'Camellia', otherBookId: 'rb3' }]],
+      [other.id, [{ kind: 'backwards', otherClass: null, otherBookId: 'rb3' }]],
+    ])
+    const list = classFlags('Camellia', '2026-27', [a4, a3, d3, other], flags, name, false)
+    expect(list.map(f => f.text)).toEqual([
+      'G3 Rich Reading Basic 3 — Harder than Daisy G3: Rich Reading Basic 2',
+      'G4 Easy Reading 2 — Same book as Lily G4',
+    ])
+    expect(list[0]).toMatchObject({ grade: 3, placementId: a3.id, book: 'Rich Reading Basic 3', reason: 'Harder than Daisy G3: Rich Reading Basic 2' })
+    expect(classFlags('Camellia', '2026-27', [a3], flags, name, true)[0].text).toBe('3학년 Rich Reading Basic 3 — Daisy G3보다 어려움: Rich Reading Basic 2')
+  })
+  it('is empty for a class with no flags', () => {
+    expect(classFlags('Lily', '2026-27', [pl('Lily', 3, 'rb2')], new Map(), name, false)).toEqual([])
+  })
+})
+
+describe('flagLines', () => {
+  const f = (text: string) => ({ grade: 1, placementId: text, book: '', reason: '', text })
+  it('caps the list and says how many more', () => {
+    expect(flagLines([f('a'), f('b')], false)).toEqual(['• a', '• b'])
+    expect(flagLines([f('a'), f('b'), f('c'), f('d'), f('e')], false)).toEqual(['• a', '• b', '• c', '• +2 more'])
+    expect(flagLines([f('a'), f('b')], true, 1)).toEqual(['• a', '• 외 1건'])
   })
 })

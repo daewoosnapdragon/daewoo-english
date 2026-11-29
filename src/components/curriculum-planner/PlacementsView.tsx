@@ -10,29 +10,36 @@ import { TERMS, TERM_LABEL, academicYears, planModules, planModuleKeys, termsFor
 import { copyPlacements, deletePlacement, setAimDate, updatePlacementTerm } from '@/lib/curriculumPlacementsData'
 import { usePlanner, type Planner } from './usePlanner'
 import PeriodsLine from './PeriodsLine'
-import { Copy, Loader2, Plus, Trash2 } from 'lucide-react'
+import { Check, Copy, Loader2, Plus, Trash2 } from 'lucide-react'
 import BookLadderModal from './BookLadderModal'
 import { needsUpdate, partNeedsUpdate } from '@/lib/dbUpdate'
 import { canSeeAdminJobs } from '@/lib/adminAuth'
-import { approveClass, classSnapshot, fetchApprovals, snapshotDiff, unapproveClass, type ClassApproval } from '@/lib/classApproval'
-import { conflictText, findConflicts } from '@/lib/classConflicts'
+import { approvalState, approveClass, approveClasses, classSnapshot, classesToApprove, fetchApprovals, snapshotDiff, unapproveClass, type ClassApproval } from '@/lib/classApproval'
+import { classFlags, conflictText, findConflicts, flagLines } from '@/lib/classConflicts'
 
 // ─── Books by class: every class's books at a glance (everyone edits) ────────────────
 // One grid for the year: a row per level, a column per grade, each book as a
 // chip. Assigning a book is a book and a term; its units are paced on Class
 // plans. + Place opens the book ladder (last year, next, jump 2 and the
 // classes either side). Copy brings another grade's books over. A chip
-// that clashes with the classes either side or last year is flagged in amber;
-// flags never block anything.
+// that clashes with the classes either side or last year is flagged in amber,
+// and the reasons are written out under the class's row (the screen is shared
+// in placement meetings, so nothing can hide in a tooltip); flags never block
+// anything. Approve is per class; Approve the year does every class that
+// still needs it at once, each with its own snapshot.
 
 const sel = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink'
 const btn = 'h-8 px-3 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap'
 const btnP = 'h-8 px-3.5 rounded bg-accent text-white text-[length:calc(12.5px*var(--ts))] font-semibold hover:bg-accent-hover disabled:opacity-60 inline-flex items-center gap-1.5 whitespace-nowrap'
+// Approve for one class: outlined accent, ~32px; it may wrap to two lines at a large text size rather than spill into Grade 1.
+const approveBtn = 'min-h-8 py-1 px-2.5 rounded border border-accent text-accent font-semibold leading-tight text-left text-[length:calc(12.5px*var(--ts))] hover:bg-accent-light disabled:opacity-50 inline-flex items-center gap-1.5'
 const btnSBase = 'h-7 px-2 rounded border text-[length:calc(11.5px*var(--ts))] disabled:opacity-40 inline-flex items-center gap-1 whitespace-nowrap'
 const btnS = `${btnSBase} border-rule-2 text-ink-2 hover:text-ink`
 const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10)
 const rowKey = (cls: string, grade: number) => `${cls}|${grade}`
 // Each class row has one line per subject, in this order, so a subject's books sit level across the grades.
+// The class column: wide enough for the Approve changes button.
+const LABEL_W = '160px'
 const LANE_ORDER: Strand[] = ['reading', 'phonics', 'speaking', 'writing', 'grammar', 'other']
 
 export default function MapView({ year: theYear, onYear }: { year: string; onYear: (y: string) => void }) {
@@ -94,7 +101,8 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
   // Read at click time, after any dialog, so a change made while it was open is what gets saved.
   snapshotNow.current = (cls: string) => classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)
   const fmtDate = (iso: string) => { const d = new Date(iso); if (isNaN(d.getTime())) return ''; return ko ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}` }
-  const approveOrUndo = async (cls: string, mode: 'approve' | 'unapprove', flagCount: number) => {
+  const flagsOf = (cls: string) => classFlags(cls, theYear, p.placements, flags, bookNameOf, ko)
+  const approveOrUndo = async (cls: string, mode: 'approve' | 'unapprove') => {
     if (!currentTeacher || approving) return
     setApproving(cls)
     try {
@@ -102,10 +110,32 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
         if (!await confirmDialog({ title: ko ? `${cls} ${theYear} 승인을 취소할까요?` : `Unapprove ${cls} ${theYear}?`, message: ko ? '승인 표시만 지워지고 교재 배치는 그대로입니다.' : 'This only clears the approval. The books stay as they are.', confirmLabel: ko ? '승인 취소' : 'Unapprove' })) return
         if (fail(await unapproveClass(cls, theYear))) return
       } else {
-        if (flagCount > 0 && !await confirmDialog({ title: ko ? '그래도 승인할까요?' : 'Approve anyway?', message: ko ? `${cls}에 겹침 ${flagCount}건이 있습니다.` : `${cls} has ${flagCount} ${flagCount === 1 ? 'flag' : 'flags'} on its books.`, confirmLabel: ko ? '승인' : 'Approve' })) return
+        const fl = flagsOf(cls)
+        if (fl.length > 0 && !await confirmDialog({ title: ko ? `${cls}: 그래도 승인할까요?` : `Approve ${cls} anyway?`, message: [ko ? `${cls}의 교재에 표시가 ${fl.length}건 있습니다:` : `${cls} has ${fl.length === 1 ? 'this flag' : `these ${fl.length} flags`} on its books:`, ...flagLines(fl, ko, 6)].join('\n'), confirmLabel: ko ? '그래도 승인' : 'Approve anyway' })) return
         if (fail(await approveClass(cls, theYear, snapshotNow.current(cls), { id: currentTeacher.id, name: currentTeacher.name }))) return
       }
       setApprovalsTick(t => t + 1)
+    } finally { setApproving(null) }
+  }
+  // Every class that has books and isn't approved (or changed since), in class order.
+  const yearTodo = approvalsLoaded ? classesToApprove(PLACED_ENGLISH_CLASSES, theYear, approvals.data, cls => classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)) : []
+  const approveYear = async () => {
+    if (!currentTeacher || approving || !yearTodo.length) return
+    setApproving('*')
+    try {
+      const todo = yearTodo
+      const withFlags = todo.map(cls => ({ cls, fl: flagsOf(cls) }))
+      const clean = withFlags.filter(x => !x.fl.length).map(x => x.cls)
+      const lines: string[] = [ko ? `아직 승인되지 않은 ${todo.length}개 반을 승인합니다. 나중에 한 반을 바꾸면 그 반의 승인만 풀립니다.` : `This approves the ${todo.length} ${todo.length === 1 ? 'class' : 'classes'} not approved yet. Changing one class later undoes only that class.`]
+      if (clean.length) lines.push('', ko ? `표시 없음: ${clean.join(', ')}` : `No flags: ${clean.join(', ')}`)
+      for (const x of withFlags) if (x.fl.length) lines.push('', `${x.cls}:`, ...flagLines(x.fl, ko))
+      if (!await confirmDialog({ title: ko ? `${theYear} 학년도를 한 번에 승인할까요?` : `Approve the ${theYear} year?`, message: lines.join('\n'), confirmLabel: ko ? `${todo.length}개 반 승인` : `Approve ${todo.length} ${todo.length === 1 ? 'class' : 'classes'}` })) return
+      const r = await approveClasses(todo, theYear, cls => snapshotNow.current(cls), { id: currentTeacher.id, name: currentTeacher.name })
+      setApprovalsTick(t => t + 1)
+      if (!r.failed.length) showToast(ko ? `${r.approved.length}개 반 승인됨` : `${r.approved.length} ${r.approved.length === 1 ? 'class' : 'classes'} approved`)
+      else showToast(ko
+        ? `${r.approved.length}개 반 승인됨. 승인되지 않음: ${r.failed.map(f => `${f.cls} (${f.error})`).join(', ')}. 다시 시도해 주세요.`
+        : `${r.approved.length} approved. Not approved: ${r.failed.map(f => `${f.cls} (${f.error})`).join(', ')}. Try those again.`, { tone: 'error' })
     } finally { setApproving(null) }
   }
   const showTags = terms.length > 1 || masters.some(x => !terms.includes(x.term))
@@ -115,20 +145,20 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
     const on = open === pl.id
     const color = colorHex(se?.color || 'slate')
     const fl = flags.get(pl.id) || []
-    const flagLines = fl.map(c => conflictText(c, pl.grade, bookNameOf, ko))
+    const whyLines = fl.map(c => conflictText(c, pl.grade, bookNameOf, ko))
     // An anthology (Into Reading) shows which modules are on its plan; other books show their full level when the mark shortens it.
     const mods = se?.kind === 'anthology' ? planModules(p.pacing.filter(r => r.placement_id === pl.id), p.units) : ''
     const sub = se?.kind === 'anthology' ? (mods || (ko ? '모듈 아직 없음' : 'no modules yet')) : book && levelShort(book.level_number) !== book.level_number ? book.level_number : ''
     return (
       <button key={pl.id} onClick={() => { setOpen(on ? null : pl.id); setPlacing(null); setCopying(null) }}
-        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : fl.length ? 'border-warn bg-surface' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${TERM_LABEL[pl.term].en}${flagLines.length ? `\n${flagLines.join('\n')}` : ''}`}>
+        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : fl.length ? 'border-warn bg-surface' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${TERM_LABEL[pl.term].en}${whyLines.length ? `\n${whyLines.join('\n')}` : ''}`}>
         <span className="font-display text-[length:calc(15px*var(--ts))] leading-none shrink-0" style={{ color }}>{levelShort(book?.level_number) || '·'}</span>
         {/* One line, so every chip is the same height and a subject's books stay level across the grades. */}
         <span className="min-w-0 flex-1 truncate text-[length:calc(11.5px*var(--ts))]">
           <span className="font-medium text-ink">{se?.name || '?'}</span>
           {sub && <span className={mods ? 'text-ink-2 font-medium' : 'text-ink-3'}> {sub}</span>}
         </span>
-        {fl.length > 0 && <span className="shrink-0 text-warn font-bold text-[length:calc(11.5px*var(--ts))]" aria-label={ko ? '겹침 있음' : 'clash'}>!</span>}
+        {fl.length > 0 && <span role="img" className="shrink-0 text-warn font-bold text-[length:calc(11.5px*var(--ts))]" aria-label={whyLines.join('. ')}>!</span>}
         {showTags && <span className={`shrink-0 text-[length:calc(11.5px*var(--ts))] font-semibold px-1 rounded ${pl.term === 'year' ? 'bg-ink text-paper' : 'bg-paper-3 text-ink-2'}`}>{TERM_TAG[pl.term]}</span>}
       </button>
     )
@@ -142,6 +172,21 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
           <select value={theYear} onChange={e => { onYear(e.target.value); setOpen(null); setPlacing(null); setCopying(null) }} className={sel}>{(years.includes(theYear) ? years : [theYear, ...years]).map(y => <option key={y} value={y}>{y}</option>)}</select>
         </label>
         <span className="text-[length:calc(12px*var(--ts))] text-ink-3 pb-2">{terms.filter(t => t !== 'year').map(t => `${ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en} ${yw[t as 'spring' | 'fall'].length}${ko ? '주' : ' wk'}`).join(' · ')} · {masters.length} {ko ? '개 배치' : masters.length === 1 ? 'book placed' : 'books placed'}</span>
+        {canApprove && approvalsLoaded && masters.length > 0 && (
+          <span className="ml-auto flex items-center gap-2.5 pb-0.5">
+            {yearTodo.length > 0 ? (
+              <>
+                <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{ko ? `승인 안 된 반 ${yearTodo.length}개` : `${yearTodo.length} ${yearTodo.length === 1 ? 'class' : 'classes'} not approved yet`}</span>
+                <button onClick={approveYear} disabled={!!approving} className={btnP}>
+                  {approving === '*' ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
+                  {ko ? '한 해 전체 승인' : 'Approve the year'}
+                </button>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[length:calc(12.5px*var(--ts))] text-good font-semibold pb-1.5"><Check size={13} aria-hidden />{ko ? '모든 반 승인됨' : 'Every class approved'}</span>
+            )}
+          </span>
+        )}
       </div>
       <div className="mb-4"><PeriodsLine year={theYear} /></div>
 
@@ -149,7 +194,7 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
       {approvalsMissing && canApprove && <p className="text-[length:calc(12.5px*var(--ts))] text-warn mb-2">{partNeedsUpdate({ en: 'Approving', ko: '승인' }, { en: 'class approvals', ko: '반 승인' }, ko)}</p>}
       {approvalsFailed && canApprove && <p className="text-[length:calc(12px*var(--ts))] text-ink-3 mb-2">{ko ? '승인 정보를 불러오지 못했습니다' : 'Approvals didn\u2019t load'}</p>}
       <div className="border border-rule rounded overflow-hidden bg-surface">
-        <div className="grid border-b border-rule text-[length:calc(12px*var(--ts))] text-ink-2" style={{ gridTemplateColumns: `130px repeat(${GRADES.length}, minmax(0, 1fr))` }}>
+        <div className="grid border-b border-rule text-[length:calc(12px*var(--ts))] text-ink-2" style={{ gridTemplateColumns: `${LABEL_W} repeat(${GRADES.length}, minmax(0, 1fr))` }}>
           <div className="px-3 py-2">{ko ? '레벨' : 'Level'}</div>
           {GRADES.map(g => <div key={g} className="px-2 py-2 border-l border-rule">{ko ? `${g}학년` : `Grade ${g}`}</div>)}
         </div>
@@ -162,35 +207,54 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
             const snapshot = classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)
             const approved = !approvalsLoaded ? undefined : approvals.data.find(a => a.english_class === cls && a.academic_year === theYear)
             const diff = approved ? snapshotDiff(approved.snapshot, snapshot, ko) : []
-            const flagCount = row.reduce((n, x) => n + (flags.get(x.id) || []).length, 0)
+            const state = approvalsLoaded ? approvalState(approved, snapshot) : null
+            const fl = flagsOf(cls)
             const small = 'text-[length:calc(11.5px*var(--ts))]'
-            const btn = `h-6 px-1.5 rounded ${small} inline-flex items-center text-ink-3 hover:text-ink hover:bg-paper-2 disabled:opacity-50`
+            const ghost = `h-6 px-1.5 -ml-1.5 rounded ${small} inline-flex items-center text-ink-3 hover:text-ink hover:bg-paper-2 disabled:opacity-50`
+            const busy = approving === cls
+            const who = approved ? [approved.approved_by_name, fmtDate(approved.approved_at)].filter(Boolean).join(' \u00b7 ') : ''
+            const rows = lanes.length + 1 + (fl.length ? 1 : 0)
             return (
-          <div className="grid border-b border-rule last:border-b-0" style={{ gridTemplateColumns: `130px repeat(${GRADES.length}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${lanes.length}, auto) 1fr` }}>
-            <div className="px-3 py-2 flex items-start gap-2 pt-3" style={{ gridRow: `1 / span ${lanes.length + 1}` }}>
-              <span className="w-2.5 h-2.5 rounded-full mt-1 shrink-0" style={{ background: classDot(cls as any) }} />
-              <div className="min-w-0 flex flex-col gap-0.5 items-start">
-                <span className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink">{cls}</span>
-                {approved && diff.length === 0 && <span className={`${small} text-ink-3`}><span className="text-good">{'\u2713'}</span> {ko ? `승인됨 · ${approved.approved_by_name} · ${fmtDate(approved.approved_at)}` : `Approved \u00b7 ${approved.approved_by_name} \u00b7 ${fmtDate(approved.approved_at)}`}</span>}
-                {approved && diff.length > 0 && (
+          <div className="grid border-b border-rule last:border-b-0" style={{ gridTemplateColumns: `${LABEL_W} repeat(${GRADES.length}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${lanes.length}, auto) 1fr${fl.length ? ' auto' : ''}` }}>
+            <div className="px-3 py-2 pt-2.5 min-w-0 flex flex-col gap-1 items-start" style={{ gridRow: `1 / span ${rows}` }}>
+                <span className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: classDot(cls as any) }} />
+                  <span className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink">{cls}</span>
+                </span>
+                {state === 'approved' && (
+                  <span className={`${small} leading-snug`}>
+                    <span className="inline-flex items-center gap-1 text-good font-semibold"><Check size={12} aria-hidden />{ko ? '승인됨' : 'Approved'}</span>
+                    {who && <span className="text-ink-3"> {'\u00b7'} {who}</span>}
+                  </span>
+                )}
+                {state === 'changed' && (
                   <>
-                    <span className={`${small} text-warn`}>{ko ? '승인 후 바뀜' : 'Changed since approved'}</span>
+                    <span className={`${small} text-warn font-medium`}>{ko ? '승인 후 바뀜' : 'Changed since approved'}</span>
                     {diff.slice(0, 6).map((d, i) => <span key={i} className={`${small} text-ink-3 leading-snug`}>{d}</span>)}
                     {diff.length > 6 && <span className={`${small} text-ink-3`}>{ko ? `외 ${diff.length - 6}건` : `+${diff.length - 6} more`}</span>}
                   </>
                 )}
-                {canApprove && approvalsLoaded && (
-                  <span className="flex items-center gap-1 flex-wrap">
-                    {approved && (
-                      <button onClick={() => approveOrUndo(cls, 'unapprove', flagCount)} disabled={approving === cls} className={btn}>{ko ? '승인 취소' : 'Unapprove'}</button>
-                    )}
-                    {!(approved && diff.length === 0) && (
-                      <button onClick={() => approveOrUndo(cls, 'approve', flagCount)} disabled={approving === cls} className={btn}>{ko ? '승인' : 'Approve'}</button>
-                    )}
-                  </span>
+                {canApprove && state === 'approved' && (
+                  <button onClick={() => approveOrUndo(cls, 'unapprove')} disabled={!!approving} className={ghost}>{ko ? '승인 취소' : 'Unapprove'}</button>
                 )}
-              </div>
+                {canApprove && (state === 'changed' || (state === 'none' && snapshot.length > 0)) && (
+                  <button onClick={() => approveOrUndo(cls, 'approve')} disabled={!!approving} className={`${approveBtn} mt-0.5`}>
+                    {busy && <Loader2 size={12} className="animate-spin shrink-0" aria-hidden />}
+                    {state === 'changed' ? (ko ? '변경 승인' : 'Approve changes') : (ko ? '승인' : 'Approve')}
+                  </button>
+                )}
             </div>
+            {/* The reasons for this class's flags, in words, under its books (nobody in the room can hover a chip). */}
+            {fl.length > 0 && (
+              <ul aria-label={ko ? `${cls} 표시` : `${cls} flags`} className="border-l border-t border-rule px-2.5 py-1.5 flex flex-wrap gap-x-6 gap-y-0.5" style={{ gridColumn: `2 / span ${GRADES.length}`, gridRow: lanes.length + 2 }}>
+                {fl.map((f, i) => (
+                  <li key={`${f.placementId}-${i}`} className="text-[length:calc(12px*var(--ts))] leading-snug flex items-baseline gap-1.5 min-w-0">
+                    <span aria-hidden className="text-warn font-bold shrink-0">!</span>
+                    <span><span className="text-ink font-medium">{ko ? `${f.grade}학년 ${f.book}` : `G${f.grade} ${f.book}`}</span><span className="text-ink-2"> {'\u2014'} {f.reason}</span></span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {GRADES.map((grade, gi) => {
               const key = rowKey(cls, grade)
               const mine = row.filter(x => x.grade === grade).sort((a, b) => TERMS.indexOf(a.term) - TERMS.indexOf(b.term))
@@ -205,7 +269,7 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
                   ))}
                   <div className={`${cell} pb-1.5 pt-1 flex gap-1 items-end ${lanes.length ? '' : 'min-h-[64px]'}`} style={{ gridColumn: gi + 2, gridRow: lanes.length + 1 }}>
                     <button onClick={() => { setPlacing(placing === key ? null : key); setCopying(null); setOpen(null) }} className={`h-6 px-1.5 rounded text-[length:calc(11.5px*var(--ts))] inline-flex items-center gap-1 ${placing === key ? 'bg-ink text-paper' : 'text-ink-3 hover:text-ink hover:bg-paper-2'}`}><Plus size={10} />{ko ? '배치' : 'Place'}</button>
-                    <button onClick={() => { setCopying(copying === key ? null : key); setPlacing(null); setOpen(null) }} className={`h-6 px-1.5 rounded text-[length:calc(11.5px*var(--ts))] inline-flex items-center ${copying === key ? 'bg-ink text-paper' : 'text-ink-3 hover:text-ink hover:bg-paper-2'}`} title={ko ? '다른 곳에서 복사' : 'Copy another grade\u2019s books here'}><Copy size={10} /></button>
+                    <button onClick={() => { setCopying(copying === key ? null : key); setPlacing(null); setOpen(null) }} className={`h-6 px-1.5 rounded text-[length:calc(11.5px*var(--ts))] inline-flex items-center gap-1 ${copying === key ? 'bg-ink text-paper' : 'text-ink-3 hover:text-ink hover:bg-paper-2'}`} aria-label={ko ? `복사: 다른 반이나 학년의 교재를 ${cls} ${grade}학년으로` : `Copy another grade\u2019s books into ${cls} Grade ${grade}`} aria-expanded={copying === key}><Copy size={10} aria-hidden />{ko ? '복사' : 'Copy'}</button>
                   </div>
                 </Fragment>
               )
@@ -225,7 +289,12 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
         ))}
       </div>
 
-      <p className="text-[length:calc(11.5px*var(--ts))] text-ink-3 mt-4 leading-relaxed">{ko ? '칩을 누르면 배치를 봅니다.' : `Click a chip to change its term or take it out.${showTags ? ' Sp and F are the spring and fall halves; Yr runs across both.' : ''} Pacing is set on Class plans.`}</p>
+      <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-[length:calc(11.5px*var(--ts))] text-ink-3">
+        <li>{ko ? '책을 누르면 학기를 바꾸거나 빼기' : 'Click a book to change its half or take it off'}</li>
+        {showTags && <li>{ko ? '봄 · 가을 · 한 해 = 두 학기 모두' : 'Sp spring \u00b7 F fall \u00b7 Yr both halves'}</li>}
+        <li>{ko ? '진도는 학급 계획에서' : 'Pacing is on Class plans'}</li>
+        <li>{ko ? '! 표시는 막지 않습니다' : '! flags never block anything'}</li>
+      </ul>
       {placing && <BookLadderModal key={placing} p={p} ko={ko} me={me} cls={cellOf(placing).cls} grade={cellOf(placing).grade} year={theYear} prevYear={prevYear} terms={terms} fail={fail} onClose={() => setPlacing(null)} />}
     </div>
   )
@@ -237,7 +306,7 @@ export function PlacementCard({ pl, p, ko, label, fail, confirmDialog, onRemoved
   const series = book ? p.series.find(s => s.id === book.series_id) : undefined
   const anthology = series?.kind === 'anthology'
   const remove = async () => {
-    if (!await confirmDialog({ title: ko ? '배치 삭제' : 'Take this book out', message: ko ? `${label}을(를) ${pl.english_class} ${pl.grade}학년에서 뺍니다.` : `${label} comes out of ${pl.english_class} Grade ${pl.grade} for ${TERM_LABEL[pl.term].en.toLowerCase()} ${pl.academic_year}, with its list of ${anthology ? 'stories' : 'units'}.`, confirmLabel: ko ? '삭제' : 'Remove' })) return
+    if (!await confirmDialog({ title: ko ? '이 책 빼기' : 'Take this book off?', message: ko ? `${label}을(를) ${pl.english_class} ${pl.grade}학년에서 뺍니다.` : `${label} comes out of ${pl.english_class} Grade ${pl.grade} for ${TERM_LABEL[pl.term].en.toLowerCase()} ${pl.academic_year}, with its list of ${anthology ? 'stories' : 'units'}.`, confirmLabel: ko ? '빼기' : 'Take off' })) return
     if (!fail(await deletePlacement(pl.id, label))) { onRemoved(); p.reload() }
   }
   return (
@@ -255,7 +324,7 @@ export function PlacementCard({ pl, p, ko, label, fail, confirmDialog, onRemoved
         <select value={pl.term} onChange={async e => { if (!fail(await updatePlacementTerm(pl.id, e.target.value as Term, label))) p.reload() }} className={sel}>
           {(terms.includes(pl.term) ? terms : [pl.term, ...terms]).map(t => <option key={t} value={t}>{ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en}</option>)}
         </select>
-        <button onClick={remove} className={btnS} aria-label="Remove this book"><Trash2 size={11} />{ko ? '배치 삭제' : 'Remove'}</button>
+        <button onClick={remove} className={btnS} aria-label={ko ? `${label} 빼기` : `Take ${label} off`}><Trash2 size={11} aria-hidden />{ko ? '빼기' : 'Take off'}</button>
       </div>
     </section>
   )

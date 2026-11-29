@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/activity', () => ({ logActivity: () => {} }))
 
-import { classSnapshot, snapshotDiff, type SnapshotItem } from '@/lib/classApproval'
+import { approvalState, approveClasses, classSnapshot, classesToApprove, snapshotDiff, type ClassApproval, type SnapshotItem } from '@/lib/classApproval'
 import type { CurriculumPlacement } from '@/lib/curriculumPacing'
 
 const pl = (o: Partial<CurriculumPlacement> & { id: string }): CurriculumPlacement => ({
@@ -62,5 +62,40 @@ describe('snapshotDiff', () => {
     const none = snapshotDiff([it_({ name: 'IR' })], [it_({ name: 'IR', modules: ['M1', 'M2'] })], true)
     expect(none[0]).toContain('없음')
     expect(none[0]).not.toContain('(none)')
+  })
+})
+
+const appr = (cls: string, snapshot: SnapshotItem[], year = '2026'): ClassApproval =>
+  ({ id: cls, english_class: cls, academic_year: year, snapshot, approved_by: 't', approved_by_name: 'Kyla', approved_at: '2026-11-29T00:00:00Z' })
+
+describe('approvalState', () => {
+  it('is none, approved or changed', () => {
+    const now = [it_({})]
+    expect(approvalState(undefined, now)).toBe('none')
+    expect(approvalState(appr('Daisy', [it_({})]), now)).toBe('approved')
+    expect(approvalState(appr('Daisy', [it_({ term: 'fall' })]), now)).toBe('changed')
+    expect(approvalState(appr('Daisy', []), now)).toBe('changed')
+  })
+})
+
+describe('classesToApprove', () => {
+  const snaps: Record<string, SnapshotItem[]> = { Lily: [it_({})], Camellia: [it_({})], Daisy: [it_({ book_id: 'b2' })], Sunflower: [] }
+  it('takes classes with books that are not approved or changed since, in class order', () => {
+    const approvals = [appr('Camellia', [it_({})]), appr('Daisy', [it_({})])]
+    expect(classesToApprove(['Lily', 'Camellia', 'Daisy', 'Sunflower'], '2026', approvals, c => snaps[c] ?? [])).toEqual(['Lily', 'Daisy'])
+  })
+  it('ignores an approval from another year', () => {
+    expect(classesToApprove(['Camellia'], '2026', [appr('Camellia', [it_({})], '2025')], c => snaps[c])).toEqual(['Camellia'])
+  })
+})
+
+describe('approveClasses', () => {
+  it('approves each with its own snapshot and reports failures without stopping', async () => {
+    const calls: string[] = []
+    const r = await approveClasses(['Lily', 'Daisy', 'Marigold'], '2026', c => [it_({ name: c })], { id: 't', name: 'Kyla' },
+      async (cls, _y, snap) => { calls.push(`${cls}:${snap[0].name}`); return cls === 'Daisy' ? 'network down' : null })
+    expect(calls).toEqual(['Lily:Lily', 'Daisy:Daisy', 'Marigold:Marigold'])
+    expect(r.approved).toEqual(['Lily', 'Marigold'])
+    expect(r.failed).toEqual([{ cls: 'Daisy', error: 'network down' }])
   })
 })

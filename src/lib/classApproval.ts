@@ -89,3 +89,39 @@ export async function unapproveClass(cls: string, year: string): Promise<string 
   logActivity('edited', `Unapproved ${cls} ${year}`, { path: '/curriculum' })
   return null
 }
+
+// ─── Approve the year ────────────────────────────────────────────
+// One click approves every class that still needs it, each with its own
+// snapshot, so changing one class later undoes only that class.
+
+export type ApprovalState = 'none' | 'approved' | 'changed'
+
+/** Not approved, approved and unchanged, or changed since it was approved. */
+export function approvalState(saved: ClassApproval | undefined, now: SnapshotItem[]): ApprovalState {
+  if (!saved) return 'none'
+  return snapshotDiff(saved.snapshot, now, false).length ? 'changed' : 'approved'
+}
+
+/** The classes Approve the year would approve: any with books this year that isn't approved, or has changed since. */
+export function classesToApprove(
+  classes: string[], year: string, approvals: ClassApproval[], snapshotOf: (cls: string) => SnapshotItem[],
+): string[] {
+  return classes.filter(cls => {
+    const now = snapshotOf(cls)
+    if (!now.length) return false
+    return approvalState(approvals.find(a => a.english_class === cls && a.academic_year === year), now) !== 'approved'
+  })
+}
+
+/** Approves each class in turn with a fresh snapshot; one failing doesn't stop the rest. */
+export async function approveClasses(
+  classes: string[], year: string, snapshotOf: (cls: string) => SnapshotItem[], by: { id: string; name: string },
+  approve: typeof approveClass = approveClass,
+): Promise<{ approved: string[]; failed: { cls: string; error: string }[] }> {
+  const approved: string[] = [], failed: { cls: string; error: string }[] = []
+  for (const cls of classes) {
+    const error = await approve(cls, year, snapshotOf(cls), by)
+    if (error) failed.push({ cls, error }); else approved.push(cls)
+  }
+  return { approved, failed }
+}

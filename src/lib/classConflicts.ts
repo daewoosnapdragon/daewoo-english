@@ -131,3 +131,33 @@ export function conflictText(c: Conflict, grade: number, bookName: (bookId: stri
     case 'backwards': return ko ? `작년보다 쉬움: ${book}` : `Easier than last year: ${book}`
   }
 }
+
+/** One flag on a class's books, in words: which book (by grade) and why. */
+export interface ClassFlag { grade: number; placementId: string; book: string; reason: string; text: string }
+
+/**
+ * Every flag on one class's books for the year, by grade then book, so the reasons can sit under the
+ * class row and in the approve confirms (nobody in a meeting can hover a chip).
+ */
+export function classFlags(
+  cls: string, year: string, placements: CurriculumPlacement[], flags: Map<string, Conflict[]>,
+  bookName: (bookId: string) => string, ko: boolean,
+): ClassFlag[] {
+  const out: ClassFlag[] = []
+  for (const p of placements) {
+    if (!p.is_master || p.english_class !== cls || p.academic_year !== year) continue
+    const book = bookName(p.book_id)
+    for (const c of flags.get(p.id) ?? []) {
+      const reason = conflictText(c, p.grade, bookName, ko)
+      out.push({ grade: p.grade, placementId: p.id, book, reason, text: ko ? `${p.grade}학년 ${book} — ${reason}` : `G${p.grade} ${book} — ${reason}` })
+    }
+  }
+  return out.sort((a, b) => a.grade - b.grade || a.book.localeCompare(b.book))
+}
+
+/** A class's flags as lines for a confirm, at most `max` of them, then "+N more". */
+export function flagLines(list: ClassFlag[], ko: boolean, max = 3): string[] {
+  const lines = list.slice(0, max).map(f => `• ${f.text}`)
+  if (list.length > max) lines.push(ko ? `• 외 ${list.length - max}건` : `• +${list.length - max} more`)
+  return lines
+}
