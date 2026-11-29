@@ -43,22 +43,26 @@ export function findAnchors(input: { linked: { grade: number; days: LinkedDay[] 
   return out
 }
 
-/** A book's lengths drawn from the anchor: unit `anchorIndex` starts at `anchorStart` (teaching weeks); the unit before stretches or shrinks to meet it, earlier units that would run past are cut (0), later ones keep their lengths. Review weeks keep their length. An anchor earlier than the book's start moves the start. */
-export function anchoredWeeks(start: number, weeks: number[], reviews: number[], anchorIndex: number, anchorStart: number): { start: number; weeks: number[] } {
-  const out = weeks.slice()
-  if (anchorIndex < 0 || anchorIndex >= weeks.length) return { start, weeks: out }
+/** A book's lengths drawn from the anchor: unit `anchorIndex` starts exactly at `anchorStart` (teaching weeks). The space before it is filled in order (unit, its review, next unit, ...) with each taking its own length while space remains; the unit right before the anchor takes all that is left after its own review (stretching when behind). Anything that would run past is cut to 0. Later units and reviews are unchanged. An anchor earlier than the book's start (or the first unit) moves the start there and zeroes everything before. */
+export function anchoredWeeks(start: number, weeks: number[], reviews: number[], anchorIndex: number, anchorStart: number): { start: number; weeks: number[]; reviews: number[] } {
+  const w = weeks.slice(), r = weeks.map((_, i) => reviews[i] || 0)
+  if (anchorIndex < 0 || anchorIndex >= weeks.length) return { start, weeks: w, reviews: r }
   if (anchorStart < start || anchorIndex === 0) {
-    for (let i = 0; i < anchorIndex; i++) out[i] = 0
-    return { start: anchorStart, weeks: out }
+    for (let i = 0; i < anchorIndex; i++) { w[i] = 0; r[i] = 0 }
+    return { start: anchorStart, weeks: w, reviews: r }
   }
-  let rest = anchorStart - start
-  for (let i = 0; i < anchorIndex; i++) rest -= reviews[i] || 0
-  rest = Math.max(0, rest)
+  let rest = Math.max(0, anchorStart - start)
   for (let i = 0; i < anchorIndex; i++) {
-    if (rest <= 0) { out[i] = 0; continue }
-    if (i === anchorIndex - 1) { out[i] = rest; rest = 0 } else { out[i] = Math.min(weeks[i], rest); rest -= out[i] }
+    if (i < anchorIndex - 1) {
+      const wi = Math.min(w[i], rest); rest -= wi
+      const ri = Math.min(r[i], rest); rest -= ri
+      w[i] = wi; r[i] = ri
+    } else {
+      const ri = Math.min(r[i], rest); rest -= ri
+      r[i] = ri; w[i] = rest; rest = 0
+    }
   }
-  return { start, weeks: out }
+  return { start, weeks: w, reviews: r }
 }
 
 /** "Week N" for each column: teaching columns count per half, restarting at 1 when the half changes from spring to fall; others get none. */

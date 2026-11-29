@@ -47,16 +47,31 @@ describe('findAnchors', () => {
 
 describe('anchoredWeeks', () => {
   const w = [2, 2, 2, 2], r = [0, 0, 0, 0]
-  it('stretches the unit before when behind', () => expect(anchoredWeeks(0, w, r, 2, 6)).toEqual({ start: 0, weeks: [2, 4, 2, 2] }))
+  const at = (x: { start: number; weeks: number[]; reviews: number[] }, a: number) =>
+    x.start + x.weeks.slice(0, a).reduce((p, c) => p + c, 0) + x.reviews.slice(0, a).reduce((p, c) => p + c, 0)
+  it('stretches the unit before when behind', () => expect(anchoredWeeks(0, w, r, 2, 6)).toEqual({ start: 0, weeks: [2, 4, 2, 2], reviews: r }))
   it('shrinks and cuts when ahead', () => {
     expect(anchoredWeeks(0, w, r, 2, 3).weeks).toEqual([2, 1, 2, 2])
     expect(anchoredWeeks(0, w, r, 2, 1).weeks).toEqual([1, 0, 2, 2])
   })
   it('starts the book at the anchor when first or earlier than the start', () => {
-    expect(anchoredWeeks(0, w, r, 0, 5)).toEqual({ start: 5, weeks: w })
-    expect(anchoredWeeks(4, w, r, 1, 2)).toEqual({ start: 2, weeks: [0, 2, 2, 2] })
+    expect(anchoredWeeks(0, w, r, 0, 5)).toEqual({ start: 5, weeks: w, reviews: r })
+    expect(anchoredWeeks(4, w, r, 1, 2)).toEqual({ start: 2, weeks: [0, 2, 2, 2], reviews: r })
   })
-  it('keeps review weeks', () => expect(anchoredWeeks(0, w, [1, 0, 0, 0], 1, 5).weeks).toEqual([4, 2, 2, 2]))
+  it('keeps review weeks', () => expect(anchoredWeeks(0, w, [1, 0, 0, 0], 1, 5)).toMatchObject({ weeks: [4, 2, 2, 2], reviews: [1, 0, 0, 0] }))
+  it('cuts reviews before the anchor too, so the anchor starts at its week', () => {
+    const a = anchoredWeeks(4, w, [1, 0, 0, 0], 1, 2)
+    expect(a).toEqual({ start: 2, weeks: [0, 2, 2, 2], reviews: [0, 0, 0, 0] })
+    expect(at(a, 1)).toBe(2)
+    const b = anchoredWeeks(0, w, [1, 1, 0, 0], 2, 1)
+    expect(at(b, 2)).toBe(1)
+    expect(b.reviews).toEqual([0, 0, 0, 0])
+  })
+  it('stretches the unit before a review on it when behind', () => {
+    const a = anchoredWeeks(0, [2, 2, 2], [0, 1, 0], 2, 7)
+    expect(a).toEqual({ start: 0, weeks: [2, 4, 2], reviews: [0, 1, 0] })
+    expect(at(a, 2)).toBe(7)
+  })
 })
 
 describe('weekLabels', () => {
