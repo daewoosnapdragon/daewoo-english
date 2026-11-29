@@ -40,6 +40,12 @@ export function splitUnitTitle(title: string): { badge: string; name: string } {
   return g ? { badge: g[1], name: g[2] } : { badge: '', name: title }
 }
 
+/** Hand in Hand puts a School Link (a cross-subject lesson) after every second unit. It is taught and paced like a unit
+ *  but is not one of the book's units, so unit counts leave it out: each Hand in Hand book has 12 units. */
+export const isSchoolLink = (title: string | null | undefined) => /^School Link\s*\d+/i.test((title || '').trim())
+/** How many of these are units of the book, School Links left out. */
+export const unitCount = (units: ({ title: string } | null | undefined)[]) => units.filter(u => !isSchoolLink(u?.title)).length
+
 export type ResourceKind = 'slides' | 'pdf' | 'doc' | 'sheet' | 'audio' | 'video' | 'folder' | 'other'
 export const RESOURCE_KINDS: ResourceKind[] = ['slides', 'pdf', 'doc', 'sheet', 'audio', 'video', 'folder', 'other']
 
@@ -207,7 +213,7 @@ export interface BookCounts { units: number; lessons: number; confirmedUnits: nu
 export function countBook(units: CurriculumUnit[], lessons: CurriculumLesson[]): BookCounts {
   const unitIds = new Set(units.map(u => u.id))
   const ls = lessons.filter(l => unitIds.has(l.unit_id))
-  return { units: units.length, lessons: ls.length, confirmedUnits: units.filter(u => !!u.confirmed_at).length, confirmedLessons: ls.filter(l => !!l.confirmed_at).length }
+  return { units: unitCount(units), lessons: ls.length, confirmedUnits: unitCount(units.filter(u => !!u.confirmed_at)), confirmedLessons: ls.filter(l => !!l.confirmed_at).length }
 }
 
 /** "4 units · 12 lessons", or "Not indexed yet". Nothing is confirmed by hand, so there is no confirmed count. */

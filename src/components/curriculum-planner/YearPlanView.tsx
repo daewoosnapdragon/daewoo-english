@@ -7,13 +7,13 @@ import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot, getKSTDateString } from '@/lib/utils'
 import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
 import { STRANDS, STRAND_LABEL, bookName, bookTone, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
-import { TERMS, TERM_LABEL, academicYears, addDays, holidayWeeks, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, viewShift, viewWeeks, type CurriculumPlacement, type HolidayCounts, type Term } from '@/lib/curriculumPacing'
-import { changedWeeks, classKey, columnOfTeaching, fillYearWeeks, lastYearFor, levelForAll, levelTestDates, moduleGroups, moveBoundary, nextBook, pickLabel, spreadEvenly, suggestBook, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels } from '@/lib/yearPlan'
+import { TERMS, TERM_LABEL, academicYears, addDays, curriculumStart, holidayWeeks, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, viewShift, viewWeeks, type CurriculumPlacement, type HolidayCounts, type Term } from '@/lib/curriculumPacing'
+import { changedWeeks, classKey, columnOfTeaching, fillYearWeeks, lastYearFor, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, nextBook, pickLabel, spreadEvenly, suggestBook, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels } from '@/lib/yearPlan'
 import { createPlacement, patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
 import { PlaceForm, PlacementCard } from './PlacementsView'
-import { ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2, RotateCcw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2, RotateCcw, Trash2 } from 'lucide-react'
 
 // ─── Year plan: the planning meeting's screen ────────────────────────────
 // One class at a time (‹ Daisy ›, or the arrow keys) as one table: a row per
@@ -51,7 +51,7 @@ const textWidth = (t: string, px: number) => { if (!ctx2d) return t.length * px 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map(w => /^(of|in|and|the)$/i.test(w) ? w[0].toLowerCase() : w[0].toUpperCase()).join('')
 
 /** A drag in progress: where the pointer and the book's end were when it started, and the lane it is measured against. */
-interface Drag { plId: string; kind: 'end' | 'div'; k: number; w0: number[]; rv0: number[]; shift: number; grade: number; x0: number; col0: number; left: number; width: number }
+interface Drag { plId: string; kind: 'end' | 'div' | 'move'; k: number; to?: number; w0: number[]; rv0: number[]; shift: number; grade: number; x0: number; col0: number; left: number; width: number }
 interface Hol { hc: HolidayCounts; cols: Set<number>; names: Map<number, string> }
 /** A bar: a unit, or a module of an anthology. `labels` longest first; bars of one `kind` (Unit n, SL n, module) take the same form across a row. */
 interface Seg { key: string; labels: string[]; kind: 'free' | 'unit' | 'sl' | 'mod'; alt: boolean; title: string; from: number; to: number }
@@ -91,14 +91,14 @@ export default function YearPlanView() {
     const out: Record<number, Hol> = {}
     for (const g of GRADES) {
       const a = away[g] || []
-      const hs = holidayWeeks(a, yw.spring), hf = holidayWeeks(a, yw.fall)
+      const hs = holidayWeeks(a, yw.spring, curriculumStart(semesters, theYear, 'spring')), hf = holidayWeeks(a, yw.fall, curriculumStart(semesters, theYear, 'fall'))
       const names = new Map<number, string>()
       hs.forEach((nm, n) => names.set(n, nm))
       hf.forEach((nm, n) => names.set(n + yw.spring.length, nm))
       out[g] = { hc: { spring: hs.size, fall: hf.size }, cols: new Set(names.keys()), names }
     }
     return out
-  }, [away, yw])
+  }, [away, yw, semesters, theYear])
   // Level tests: the end of each grading period, as a column of the year.
   const pins = useMemo(() => levelTestDates(semesters, theYear).map(t => {
     const i = weeks.findIndex(w => t.date >= w.monday && t.date <= addDays(w.monday, 6))
@@ -202,8 +202,10 @@ export default function YearPlanView() {
     if (!track) return
     const r = track.getBoundingClientRect()
     setDrag({ ...d, x0: e.clientX, left: r.left, width: r.width })
-    setTip({ x: e.clientX, y: e.clientY, pl: d.plId })
+    if (d.kind !== 'move') setTip({ x: e.clientX, y: e.clientY, pl: d.plId })
   }
+  // A unit bar is dragged to slide it and clicked to open its review menu; the click that ends a slide opens nothing.
+  const slid = useRef(false)
 
   useEffect(() => {
     if (!drag) return
@@ -213,7 +215,11 @@ export default function YearPlanView() {
       if (!h) return
       const colW = drag.width / Math.max(1, N)
       let next: number[]
-      if (drag.kind === 'end') {
+      if (drag.kind === 'move') {
+        if (Math.abs(e.clientX - drag.x0) < 4 && !draftRef.current) return
+        const dt = teachingAtColumnOpen(drag.col0 + (e.clientX - drag.x0) / colW, h.cols, N) - teachingAtColumnOpen(drag.col0, h.cols, N)
+        next = moveUnits(drag.w0, drag.k, drag.to ?? drag.k, dt)
+      } else if (drag.kind === 'end') {
         // Relative to where the drag started, so grabbing the handle of a book that runs past the year changes nothing until it moves.
         // Review weeks keep their length; the units share the rest.
         const t = teachingAtColumnOpen(drag.col0 + (e.clientX - drag.x0) / colW, h.cols, N)
@@ -225,7 +231,8 @@ export default function YearPlanView() {
     const up = () => {
       setDrag(null); setTip(null)
       const d = draftRef.current
-      if (pl && d && d.id === pl.id) void save(pl, d.weeks, drag.kind === 'end' ? 'stretched on the year plan' : 'a unit lengthened on the year plan')
+      if (drag.kind === 'move' && d && d.id === drag.plId) { slid.current = true; setTimeout(() => { slid.current = false }, 0) }
+      if (pl && d && d.id === pl.id) void save(pl, d.weeks, drag.kind === 'end' ? 'stretched on the year plan' : drag.kind === 'move' ? 'a unit moved on the year plan' : 'a unit lengthened on the year plan')
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -359,10 +366,13 @@ export default function YearPlanView() {
                 const { a, z, L, R } = span(sg)
                 if (L >= N) return null
                 const Tag = canManage ? 'button' : 'div'
+                // Any unit but the first slides: it keeps its length, the unit before it fills the gap, the units after stay put.
+                const slides = canManage && !anthology && sg.from > 0
                 return (
-                  <Tag key={sg.key + sg.from} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${canManage ? (ko ? ' · 눌러서 복습 주 추가' : ' · click to add a review week after it') : ''}`}
-                    onClick={canManage ? (e: React.MouseEvent) => reviewMenu(e, sg.to, sg.labels[0]) : undefined}
-                    className={`${barCls} ${canManage ? 'cursor-pointer hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent' : ''}`}
+                  <Tag key={sg.key + sg.from} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${canManage ? (ko ? ' · 눌러서 복습 주 추가' + (slides ? ', 끌어서 옮기기' : '') : ' · click to add a review week after it' + (slides ? ', drag to move it' : '')) : ''}`}
+                    onClick={canManage ? (e: React.MouseEvent) => { if (!slid.current) reviewMenu(e, sg.to, sg.labels[0]) } : undefined}
+                    onPointerDown={slides ? (e: React.PointerEvent) => { if (e.button === 0) startDrag(e, { plId: pl.id, kind: 'move', k: sg.from, to: sg.to, w0: w.slice(), rv0: rv.slice(), shift, grade: r.grade, col0: L }) } : undefined}
+                    className={`${barCls} ${slides ? 'cursor-grab active:cursor-grabbing touch-none' : canManage ? 'cursor-pointer' : ''} ${canManage ? 'hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent' : ''}`}
                     style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${pos(Math.max(0.2, R - L))} - 2px)`, height: barH, background: sg.alt ? tone.alt : tone.fill, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}` }}>
                     {labelOfSeg(sg, L, R)}
                   </Tag>
@@ -375,7 +385,8 @@ export default function YearPlanView() {
                 const u = p.units.find(uu => uu.id === rowsP[k].unit_id), name = u ? unitLabels(u.title, seriesOf(b)?.strand === 'phonics')[0] : ''
                 const lab = pickLabel([ko ? '복습' : 'Review', 'R'], room(L, R), t => textWidth(t, fontPx))
                 return (
-                  <button key={'rv' + k} disabled={!canManage} onClick={e => reviewMenu(e, k, name)} title={`${ko ? '복습' : 'Review'}: ${name} · ${num(x)} wk`}
+                  <button key={'rv' + k} disabled={!canManage} onClick={e => reviewMenu(e, k, name)} title={`${ko ? '복습' : 'Review'}: ${name} · ${num(x)} wk${canManage ? (ko ? ' · 눌러서 바꾸거나 지우기 (Delete 키)' : ' · click to change or remove it (or press Delete)') : ''}`}
+                    onKeyDown={e => { if ((e.key === 'Delete' || e.key === 'Backspace') && canManage && !saving) { e.preventDefault(); void setReview([{ id: rowsP[k].id, review_weeks: 0 }], `${labelOf(pl)} · ${pl.english_class} G${pl.grade}`) } }}
                     className={`${barCls} ${canManage ? 'cursor-pointer' : 'cursor-default'}`}
                     style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${pos(Math.max(0.2, R - L))} - 2px)`, height: barH, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}`, backgroundImage: `repeating-linear-gradient(135deg, ${tone.alt} 0 5px, ${tone.fill} 5px 10px)` }}>
                     {textWidth(lab, fontPx) <= room(L, R) + 4 ? lab : ''}
@@ -527,8 +538,8 @@ export default function YearPlanView() {
       </section>
 
       <p className="shrink-0 text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-relaxed max-w-[75ch]">
-        {ko ? '점선 = 제안된 교재(눌러서 사용) · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주 · 빨간 빗금 = 학기 넘침 · 세로 점선 = 레벨 테스트.' : 'Dashed = the suggested book, click to use it. Striped = review weeks. Grey hatching = holiday weeks; red = past the book’s term. Vertical dashes = level tests, tagged with the unit each book is on.'}
-        {canManage && !present && (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동).' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. Click a unit to add a review week after it.')}
+        {ko ? '점선 = 제안된 교재(눌러서 사용) · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주와 교재 시작 전 주 · 빨간 빗금 = 학기 넘침 · 세로 점선 = 레벨 테스트.' : 'Dashed = the suggested book, click to use it. Striped = review weeks. Grey hatching = holiday weeks, and weeks before the curriculum starts (Settings); red = past the book’s term. Vertical dashes = level tests, tagged with the unit each book is on.'}
+        {canManage && !present && (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 단원을 끌면 그 단원만 옮겨집니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. Drag a unit to move just that unit. Click a unit to add a review week after it; click a review block to remove it.')}
       </p>
 
       {/* Live readout while dragging */}
@@ -546,7 +557,7 @@ export default function YearPlanView() {
           <div className="fixed z-[90] pointer-events-none rounded bg-ink text-paper px-3 py-2 text-[length:calc(12px*var(--ts))] leading-snug shadow-lg tabular-nums max-w-[320px]"
             style={{ left: Math.min(tip.x + 16, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 330), top: Math.max(8, tip.y - 140) }}>
             <b>{labelOf(pl)}</b> · {num(total)} {ko ? '주' : 'wk'}<br />
-            {drag?.kind === 'div' ? <>{segName(drag.k)}: {num(w[drag.k])} {ko ? '주' : 'wk'} · {ko ? '뒤 단원은 함께 이동' : 'the rest move along'}<br /></> : <>≈ {num(total / Math.max(1, w.length))} {ko ? '주/단원' : 'wk each'}<br /></>}
+            {drag?.kind === 'move' ? <>{segName(drag.k)} {ko ? '시작:' : 'starts after'} {whenEnds(shift + sumOf(spans.slice(0, drag.k)), h)} · {ko ? '뒤 단원은 그대로' : 'the units after stay put'}<br /></> : drag?.kind === 'div' ? <>{segName(drag.k)}: {num(w[drag.k])} {ko ? '주' : 'wk'} · {ko ? '뒤 단원은 함께 이동' : 'the rest move along'}<br /></> : <>≈ {num(total / Math.max(1, w.length))} {ko ? '주/단원' : 'wk each'}<br /></>}
             {segName(mid - 1)} {ko ? '끝:' : 'done by'} {whenEnds(shift + sumOf(spans.slice(0, mid - 1)) + w[mid - 1], h)} · {ko ? '끝나는 날:' : 'finishes'} {whenEnds(shift + total, h)}<br />
             {pins.map(pn => { const tag = tagAt(segs, spans, shift, h, pn.col); return tag ? <span key={pn.label}>{pn.label}: {tag === '✓' ? (ko ? '끝남' : 'finished') : tag}<br /></span> : null })}
             {Math.abs(total - sug) < 0.01 ? (ko ? '제안과 같음' : 'Same as suggested') : `${total > sug ? '+' : '−'}${num(Math.abs(total - sug))} ${ko ? '주 (제안' : 'wk vs suggested ('}${num(sug)})`}
@@ -565,6 +576,7 @@ export default function YearPlanView() {
             style={{ left: Math.max(8, Math.min(rvPop.x - 140, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 290)), top: Math.min(rvPop.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150) }}>
             <p className="m-0 text-[length:calc(12.5px*var(--ts))] text-ink">{ko ? '이 단원 뒤 복습:' : 'Review after'} <b>{rvPop.label}</b></p>
             <div className="flex gap-1.5 flex-wrap">{opt(0, ko ? '없음' : 'None')}{opt(0.5, ko ? '½주' : '½ wk')}{opt(1, ko ? '1주' : '1 wk')}{opt(2, ko ? '2주' : '2 wk')}</div>
+            {rvPop.now > 0 && <button onClick={() => setReview([{ id: rvPop.rowId, review_weeks: 0 }], `${name} · ${pl.english_class} G${pl.grade}`)} className="self-start inline-flex items-center gap-1 text-[length:calc(12px*var(--ts))] text-bad hover:underline"><Trash2 size={12} />{ko ? '이 복습 지우기' : 'Remove this review block'}</button>}
             {ends.length > 0 && <button onClick={() => setReview(ends.map(id => ({ id, review_weeks: allSet ? 0 : 1 })), `${name} · ${pl.english_class} G${pl.grade}`)} className="self-start text-[length:calc(12px*var(--ts))] text-accent hover:underline">
               {allSet ? (ko ? '모든 단원군 뒤 복습 지우기' : `Take out the review after every section (${ends.length})`) : (ko ? `모든 단원군 뒤에 복습 1주 (${ends.length})` : `1 wk review after every section (${ends.length})`)}
             </button>}

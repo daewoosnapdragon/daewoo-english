@@ -26,6 +26,20 @@ export function moveBoundary(weeks: number[], k: number, delta: number): number[
   return out
 }
 
+/** Slides units `from`..`to` by `delta` weeks, keeping their lengths: the unit before them grows or shrinks to fill, and the
+ *  unit after gives the time back (or takes it), so the units after stay where they are. Sliding the last unit moves the book's
+ *  end. The first unit stays where the book starts. No unit goes below half a week; moves are in half weeks. */
+export function moveUnits(weeks: number[], from: number, to: number, delta: number): number[] {
+  const out = weeks.slice()
+  if (from <= 0 || from > to || to >= weeks.length) return out
+  const hasNext = to + 1 < weeks.length
+  let d = Math.max(half(delta), 0.5 - weeks[from - 1])
+  if (hasNext) d = Math.min(d, weeks[to + 1] - 0.5)
+  out[from - 1] = weeks[from - 1] + d
+  if (hasNext) out[to + 1] = weeks[to + 1] - d
+  return out
+}
+
 /** A position across the view's columns (0 is the left edge of column 1) as teaching weeks gone by: holiday columns count for nothing. */
 export function teachingAtColumn(pos: number, holidays: Set<number>, n: number): number {
   const p = Math.min(Math.max(0, pos), n)

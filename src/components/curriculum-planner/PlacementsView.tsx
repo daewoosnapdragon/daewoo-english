@@ -6,8 +6,8 @@ import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
 import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot } from '@/lib/utils'
-import { STRAND_LABEL, bookName, colorHex, levelShort, splitUnitTitle, type CurriculumBook, type CurriculumUnit } from '@/lib/curriculumCore'
-import { TERMS, TERM_LABEL, academicYears, groupByModule, layoutPacing, masterRows, placementLength, reviewOf, termsFor, totalWeeks, yearWeeks, holidayWeeks, termDates, type HolidayCounts, type CurriculumPlacement, type Term, type YearWeeks } from '@/lib/curriculumPacing'
+import { STRAND_LABEL, bookName, colorHex, isSchoolLink, levelShort, splitUnitTitle, unitCount, type CurriculumBook, type CurriculumUnit } from '@/lib/curriculumCore'
+import { TERMS, TERM_LABEL, academicYears, groupByModule, layoutPacing, masterRows, placementLength, reviewOf, termsFor, totalWeeks, yearWeeks, holidayWeeks, curriculumStart, termDates, type HolidayCounts, type CurriculumPlacement, type Term, type YearWeeks } from '@/lib/curriculumPacing'
 import { addPacingMany, copyPlacements, createPlacement, deletePlacement, dropPacing, dropPacingMany, movePacing, setReviewWeeks, setAimDate, setPacingWeeks, updatePlacementTerm } from '@/lib/curriculumPlacementsData'
 import { usePlanner, type Planner } from './usePlanner'
 import PeriodsLine from './PeriodsLine'
@@ -56,7 +56,7 @@ export default function MapView() {
     Promise.all(GRADES.map(g => loadAwayDays(from, to, g).then(a => [g, a] as const))).then(all => { if (on) setAway(Object.fromEntries(all)) })
     return () => { on = false }
   }, [semesters, theYear])
-  const hcOf = (grade: number): HolidayCounts => { const a = away[grade] || []; return { spring: holidayWeeks(a, yw.spring).size, fall: holidayWeeks(a, yw.fall).size } }
+  const hcOf = (grade: number): HolidayCounts => { const a = away[grade] || []; return { spring: holidayWeeks(a, yw.spring, curriculumStart(semesters, theYear, 'spring')).size, fall: holidayWeeks(a, yw.fall, curriculumStart(semesters, theYear, 'fall')).size } }
   const [open, setOpen] = useState<string | null>(null)        // a placement id
   const [placing, setPlacing] = useState<string | null>(null)  // a cell key
   const [copying, setCopying] = useState<string | null>(null)  // a cell key
@@ -84,7 +84,7 @@ export default function MapView() {
     const over = length > 0 && total > length + 0.01
     const on = open === pl.id
     const color = colorHex(se?.color || 'slate')
-    const what = se?.kind === 'anthology' ? (ko ? `${rows.length}편` : `${rows.length} ${rows.length === 1 ? 'story' : 'stories'}`) : (ko ? `${rows.length}개` : `${rows.length} ${rows.length === 1 ? 'unit' : 'units'}`)
+    const what = se?.kind === 'anthology' ? (ko ? `${rows.length}편` : `${rows.length} ${rows.length === 1 ? 'story' : 'stories'}`) : (() => { const n = unitCount(rows.map(r => p.units.find(u => u.id === r.unit_id))); return ko ? `${n}개` : `${n} ${n === 1 ? 'unit' : 'units'}` })()
     return (
       <button key={pl.id} onClick={() => { setOpen(on ? null : pl.id); setPlacing(null); setCopying(null) }}
         className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)} · ${TERM_LABEL[pl.term].en}`}>
@@ -197,7 +197,7 @@ export function PlacementCard({ pl, p, ko, label, yw, fail, confirmDialog, onRem
         <span className="font-display text-[length:calc(26px*var(--ts))] leading-none min-w-8 text-center" style={{ color: colorHex(series?.color || 'slate') }}>{levelShort(book?.level_number) || '·'}</span>
         <div className="min-w-0">
           <p className="text-[length:calc(14px*var(--ts))] font-semibold text-ink">{label}</p>
-          <p className="text-[length:calc(11.5px*var(--ts))] text-ink-3">{series ? (ko ? STRAND_LABEL[series.strand].ko : STRAND_LABEL[series.strand].en) : ''} · {rows.length} {noun(rows.length)} · {num(total)} {ko ? '주' : 'wk'}{length ? (ko ? ` / 학기 ${length}주` : ` of ${length} in the term`) : ''}{over ? (ko ? ` · ${num(total - length)}주 넘침` : ` · runs ${num(total - length)} wk past it`) : ''}</p>
+          <p className="text-[length:calc(11.5px*var(--ts))] text-ink-3">{series ? (ko ? STRAND_LABEL[series.strand].ko : STRAND_LABEL[series.strand].en) : ''} · {anthology ? rows.length : unitCount(listed)} {noun(anthology ? rows.length : unitCount(listed))} · {num(total)} {ko ? '주' : 'wk'}{length ? (ko ? ` / 학기 ${length}주` : ` of ${length} in the term`) : ''}{over ? (ko ? ` · ${num(total - length)}주 넘침` : ` · runs ${num(total - length)} wk past it`) : ''}</p>
         </div>
         <span className="flex-1" />
         <label className="text-[length:calc(11.5px*var(--ts))] text-ink-3 inline-flex items-center gap-1.5">{ko ? '목표일' : 'Aim to finish by'}
@@ -326,7 +326,7 @@ export function PlaceForm({ p, ko, me, cls, grade, year, existing, fail, onDone,
         </label>
         <span className="text-[length:calc(12px*var(--ts))] text-ink-3 pb-2">{chosen && !units.length ? (ko ? '단원 없음: 먼저 색인하세요' : 'no units yet; index it on the Bookshelf first') : ''}{dup && <span className="text-warn"> · {ko ? '이미 배치됨' : 'already placed for this term'}</span>}</span>
         <span className="flex-1" />
-        <button onClick={save} disabled={!chosen || saving || !!dup || !picked.size} className={btnP}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{ko ? `${picked.size}개 배치` : `Place ${picked.size} ${anthology ? (picked.size === 1 ? 'story' : 'stories') : (picked.size === 1 ? 'unit' : 'units')}`}</button>
+        <button onClick={save} disabled={!chosen || saving || !!dup || !picked.size} className={btnP}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}{(() => { const n = anthology ? picked.size : unitCount(toPlace); return ko ? `${n}개 배치` : `Place ${n} ${anthology ? (n === 1 ? 'story' : 'stories') : (n === 1 ? 'unit' : 'units')}` })()}</button>
         <button onClick={onDone} className={btn}>{ko ? '취소' : 'Cancel'}</button>
       </div>
       {chosen && units.length > 0 && (
@@ -337,7 +337,7 @@ export function PlaceForm({ p, ko, me, cls, grade, year, existing, fail, onDone,
             const from = ticked[0]?.id || units[0].id, to = ticked[ticked.length - 1]?.id || units[units.length - 1].id
             return <div className="flex items-center gap-3 flex-wrap">
               <UnitRange units={units} from={from} to={to} onChange={(f, t) => setPicked(new Set(unitsInRange(units, f, t).map(u => u.id)))} ko={ko} />
-              <span className="text-[length:calc(12px*var(--ts))] text-ink-3 tabular-nums">{ko ? `${ticked.length}개 · ${num(ticked.reduce((a, u) => a + (u.default_weeks || 2), 0))}주` : `${ticked.length} ${ticked.length === 1 ? 'unit' : 'units'}, ${num(ticked.reduce((a, u) => a + (u.default_weeks || 2), 0))} wk`}</span>
+              <span className="text-[length:calc(12px*var(--ts))] text-ink-3 tabular-nums">{ko ? `${unitCount(ticked)}개 · ${num(ticked.reduce((a, u) => a + (u.default_weeks || 2), 0))}주` : `${unitCount(ticked)} ${unitCount(ticked) === 1 ? 'unit' : 'units'}, ${num(ticked.reduce((a, u) => a + (u.default_weeks || 2), 0))} wk`}</span>
             </div>
           })()}
           <StoryPicker units={units} selected={picked} onChange={setPicked} ko={ko} presets={presets} />
@@ -349,7 +349,9 @@ export function PlaceForm({ p, ko, me, cls, grade, year, existing, fail, onDone,
 
 /** "Units from [first] to [last]": a run of a sequence book's units in two picks, numbered as in the book. */
 function UnitRange({ units, from, to, onChange, ko }: { units: CurriculumUnit[]; from: string; to: string; onChange: (from: string, to: string) => void; ko: boolean }) {
-  const opts = units.map(u => <option key={u.id} value={u.id}>{u.sort_order}. {splitUnitTitle(u.title).name}</option>)
+  // Numbered as the book numbers them ("Unit 5" is 5 even with School Links before it); a School Link keeps its own name.
+  const label = (u: CurriculumUnit) => { if (isSchoolLink(u.title)) return u.title; const t = splitUnitTitle(u.title), m = t.badge.match(/^Unit\s*(\d+)/i); return `${m ? m[1] : u.sort_order}. ${t.name}` }
+  const opts = units.map(u => <option key={u.id} value={u.id}>{label(u)}</option>)
   return (
     <span className="inline-flex items-center gap-1.5 flex-wrap text-[length:calc(12px*var(--ts))] text-ink-2">
       {ko ? '단원' : 'Units from'}

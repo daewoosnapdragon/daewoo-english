@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bookName, countLine, driveId, kindFromUrl, levelShort, parseCatalogueLines, parseCodes, parseTags, unknownTags } from '../curriculumCore'
+import { bookName, countBook, countLine, isSchoolLink, unitCount, driveId, kindFromUrl, levelShort, parseCatalogueLines, parseCodes, parseTags, unknownTags } from '../curriculumCore'
 
 describe('parseCodes', () => {
   it('reads codes in any separator and case, once each', () => {
@@ -96,5 +96,21 @@ describe('levelShort', () => {
     expect(levelShort('Basic 2')).toBe('B2')
     expect(levelShort('Purple')).toBe('P')
     expect(levelShort('')).toBe('')
+  })
+})
+
+describe('School Links are not units', () => {
+  it('knows a School Link by its title', () => {
+    expect(isSchoolLink('School Link 2 · String instruments')).toBe(true)
+    expect(isSchoolLink('Unit 6 · Going Camping')).toBe(false)
+    expect(isSchoolLink('Linking school and home')).toBe(false)
+  })
+  it('counts a Hand in Hand book as 12 units', () => {
+    const titles = Array.from({ length: 12 }, (_, i) => `Unit ${i + 1} · Name`)
+    const book = titles.flatMap((t, i) => i % 2 === 1 ? [t, `School Link ${(i + 1) / 2} · Topic`] : [t])
+    expect(book).toHaveLength(18)
+    expect(unitCount(book.map(title => ({ title })))).toBe(12)
+    const units = book.map((title, i) => ({ id: String(i), title, confirmed_at: null })) as any
+    expect(countBook(units, []).units).toBe(12)
   })
 })

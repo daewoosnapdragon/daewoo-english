@@ -388,10 +388,12 @@ function SemesterSection() {
       name: sem.name, name_ko: sem.name_ko, start_date: sem.start_date || null,
       end_date: sem.end_date || null, midterm_cutoff_date: sem.midterm_cutoff_date || null,
       report_card_cutoff_date: sem.report_card_cutoff_date || null,
+      // Only sent once the column exists (supabase/migration-semester-curriculum-start.sql) or a date is set.
+      ...('curriculum_start_date' in sem ? { curriculum_start_date: sem.curriculum_start_date || null } : {}),
     }).eq('id', sem.id)
     setSaving(null)
-    if (error) showToast(`Error: ${error.message}`)
-    else { showToast('Saved'); logActivity('settings', 'Semesters') }
+    if (error) showToast(/curriculum_start_date/.test(error.message) ? 'The curriculum start date needs a one-time database update: run supabase/migration-semester-curriculum-start.sql in the Supabase SQL Editor.' : `Error: ${error.message}`)
+    else { showToast('Saved'); logActivity('settings', 'Semesters'); await refreshSemesters() }
   }
 
   // Exactly one semester may be active. Clearing the others has to compare
@@ -647,6 +649,13 @@ function SemesterSection() {
                     <input type="date" value={sem.report_card_cutoff_date || ''} onChange={(e: any) => updateField(sem.id, 'report_card_cutoff_date', e.target.value)}
                       disabled={!canManage}
                       className="w-full px-2.5 py-1.5 border border-border rounded-lg text-[length:calc(12px*var(--ts))] outline-none focus:border-navy disabled:bg-surface-alt disabled:text-text-secondary" /></div>
+                </div>
+                <div className="grid grid-cols-4 gap-3 mt-3">
+                  <div><label className="text-[length:calc(12px*var(--ts))] text-ink-2 font-semibold block mb-1">Curriculum starts</label>
+                    <input type="date" value={sem.curriculum_start_date || ''} onChange={(e: any) => updateField(sem.id, 'curriculum_start_date', e.target.value)}
+                      disabled={!canManage} min={sem.start_date || undefined} max={sem.end_date || undefined}
+                      className="w-full px-2.5 py-1.5 border border-border rounded-lg text-[length:calc(12px*var(--ts))] outline-none focus:border-navy disabled:bg-surface-alt disabled:text-text-secondary" /></div>
+                  <p className="col-span-3 self-end text-[length:calc(11.5px*var(--ts))] text-text-tertiary pb-1.5">Optional. When the books start after level testing; the curriculum plans leave the weeks before it empty. Blank means the books start with the term.</p>
                 </div>
                 <p className="text-[length:calc(11.5px*var(--ts))] text-text-tertiary mt-2">Grades entered before the midterm cutoff count toward progress reports. All grades in the semester count toward the final report card. Grades auto-lock after each cutoff date.</p>
               </div>

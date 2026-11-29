@@ -7,8 +7,8 @@ import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { getKSTDateString } from '@/lib/utils'
 import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
 import { changedWeeks, moveBoundary, teachingAtColumnOpen, unitLabels } from '@/lib/yearPlan'
-import { STRANDS, bookName, bookTone, colorHex, splitUnitTitle } from '@/lib/curriculumCore'
-import { TERM_LABEL, academicYears, aimWeek, barsForView, halfOf, holidayWeeks, layoutPacing, masterRows, placementLength, teachingToColumns, termDates, todayPosition, totalWeeks, viewWeeks, viewsFor, yearWeeks, type CurriculumPlacement, type View } from '@/lib/curriculumPacing'
+import { STRANDS, bookName, bookTone, colorHex, splitUnitTitle, unitCount } from '@/lib/curriculumCore'
+import { TERM_LABEL, academicYears, aimWeek, barsForView, curriculumStart, halfOf, holidayWeeks, layoutPacing, masterRows, placementLength, teachingToColumns, termDates, todayPosition, totalWeeks, viewWeeks, viewsFor, yearWeeks, type CurriculumPlacement, type View } from '@/lib/curriculumPacing'
 import { unitBank } from '@/lib/planLinks'
 import { patchMasterRows } from '@/lib/curriculumPlacementsData'
 import { standardInfo, standardTitle } from '@/lib/standardText'
@@ -87,11 +87,11 @@ export default function ClassPlanView() {
     return () => { on = false }
   }, [semesters, theYear, grade])
   const hol = useMemo(() => {
-    const hs = holidayWeeks(away, yw.spring), hf = holidayWeeks(away, yw.fall)
+    const hs = holidayWeeks(away, yw.spring, curriculumStart(semesters, theYear, 'spring')), hf = holidayWeeks(away, yw.fall, curriculumStart(semesters, theYear, 'fall'))
     const names = new Map<number, string>()
     weeks.forEach(w => { const h = w.half || 'fall'; const key = view === 'year' && h === 'fall' ? w.n - yw.spring.length : w.n; const nm = (h === 'spring' ? hs : hf).get(key); if (nm) names.set(w.n, nm) })
     return { hc: { spring: hs.size, fall: hf.size }, sets: { spring: new Set(hs.keys()), fall: new Set(hf.keys()) }, names, cols: new Set(names.keys()) }
-  }, [away, yw, weeks, view])
+  }, [away, yw, weeks, view, semesters, theYear])
 
   const placements = useMemo(() => p.placements
     .filter(x => x.english_class === cls && x.grade === grade && x.academic_year === theYear && x.is_master)
@@ -115,7 +115,7 @@ export default function ClassPlanView() {
     const length = placementLength(pl.term, yw, hol.hc)
     const total = totalWeeks(rows)
     const aimW = aimWeek(pl.aim_date, pl.term, yw, hol.sets)
-    return { pl, book, series, color: colorHex(series?.color || 'slate'), tone: bookTone(series?.color), bars, rows, length, total, aimW, aimPos: pl.aim_date ? todayPosition(weeks, pl.aim_date) : null }
+    return { pl, book, series, color: colorHex(series?.color || 'slate'), tone: bookTone(series?.color), bars, rows, unitN: unitCount(rows.map(r => p.units.find(u => u.id === r.unit_id))), length, total, aimW, aimPos: pl.aim_date ? todayPosition(weeks, pl.aim_date) : null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [placements, p.pacing, p.units, view, yw, hol, N, weeks, draft])
   const done = useMemo(() => new Set(p.done.map(d => `${d.placement_id}|${d.unit_id}`)), [p.done])
@@ -225,7 +225,7 @@ export default function ClassPlanView() {
                   <div className="absolute left-0 top-0 bottom-0 px-3 py-2 flex flex-col justify-center bg-surface border-r border-rule z-[1]" style={{ width: LABEL_W }}>
                     <span className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink truncate inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: l.tone.alt, boxShadow: `inset 0 0 0 1px ${l.tone.text}` }} />{labelOf(l.pl)}</span>
                     <span className="text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-snug pl-[9px]">
-                      {l.rows.length} {l.series?.kind === 'anthology' ? (l.rows.length === 1 ? 'story' : 'stories') : (l.rows.length === 1 ? 'unit' : 'units')} · {num(l.total)} wk{overTerm ? ` · ${num(l.total - l.length)} past the term` : ''}
+                      {l.series?.kind === 'anthology' ? `${l.rows.length} ${l.rows.length === 1 ? 'story' : 'stories'}` : `${l.unitN} ${l.unitN === 1 ? 'unit' : 'units'}`} · {num(l.total)} wk{overTerm ? ` · ${num(l.total - l.length)} past the term` : ''}
                       {l.pl.aim_date ? <><br />{ko ? '목표' : 'aim'} {fmtDay(l.pl.aim_date)}{pastAim ? ` · ${num(l.total - l.aimW!)} wk after it` : ''}</> : null}
                     </span>
                   </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { changedWeeks, columnOfTeaching, moveBoundary, nextBook, spreadEvenly, teachingAtColumn } from '../yearPlan'
+import { changedWeeks, columnOfTeaching, moveBoundary, moveUnits, nextBook, spreadEvenly, teachingAtColumn } from '../yearPlan'
 import type { CurriculumBook } from '../curriculumCore'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
@@ -313,5 +313,30 @@ describe('labels that fit a bar', () => {
     const w = (t: string) => t.length * 6
     expect(levelForAll([['Unit 9', 'U9', '9'], ['Unit 10', 'U10', '10']], [40, 40], w)).toBe(1)
     expect(levelForAll([['Unit 9', 'U9', '9'], ['Unit 10', 'U10', '10']], [60, 60], w)).toBe(0)
+  })
+})
+
+describe('sliding one unit', () => {
+  it('keeps the unit\u2019s length: the unit before takes the time, the unit after gives it back', () => {
+    const w = moveUnits([2, 2, 2, 2], 2, 2, 1)
+    expect(w).toEqual([2, 3, 2, 1])
+    expect(sum(w)).toBe(8)
+  })
+  it('moves earlier the same way', () => {
+    expect(moveUnits([2, 2, 2, 2], 2, 2, -1)).toEqual([2, 1, 2, 3])
+  })
+  it('stops when a neighbour is down to half a week', () => {
+    expect(moveUnits([2, 2, 2, 2], 2, 2, 5)).toEqual([2, 3.5, 2, 0.5])
+    expect(moveUnits([2, 2, 2, 2], 2, 2, -5)).toEqual([2, 0.5, 2, 3.5])
+  })
+  it('moves the book\u2019s end when the last unit slides', () => {
+    expect(moveUnits([2, 2, 2], 2, 2, 1)).toEqual([2, 3, 2])
+  })
+  it('slides a run of units together', () => {
+    expect(moveUnits([2, 2, 2, 2], 1, 2, 0.5)).toEqual([2.5, 2, 2, 1.5])
+  })
+  it('leaves the first unit where the book starts, and moves in half weeks', () => {
+    expect(moveUnits([2, 2], 0, 0, 1)).toEqual([2, 2])
+    expect(moveUnits([2, 2, 2], 1, 1, 0.3)).toEqual([2.5, 2, 1.5])
   })
 })

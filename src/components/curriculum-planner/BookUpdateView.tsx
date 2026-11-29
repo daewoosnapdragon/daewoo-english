@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useApp } from '@/lib/context'
 import { needsUpdate } from '@/lib/dbUpdate'
+import { unitCount } from '@/lib/curriculumCore'
 import { planBook, planSplit, type BookPlan, type CatalogueEntry, type SplitPlan, type UpdateDb } from '@/lib/catalogueUpdate'
 import { loadUpdateDb, replaceBook, splitBook } from '@/lib/catalogueUpdateData'
 import { Check, Loader2, RefreshCw, X } from 'lucide-react'
@@ -111,7 +112,7 @@ export default function BookUpdateView({ onClose, onChanged }: { onClose: () => 
                   {p.status === 'up-to-date' && <span className={`${chip} bg-good-soft text-good`}><Check size={10} className="mr-0.5" />{ko ? '최신' : 'Up to date'}</span>}
                   {p.status === 'replace' && <span className={`${chip} bg-paper-3 text-ink-2`}>{ko ? '바뀜' : 'Will be replaced'}</span>}
                   {p.status === 'new' && <span className={`${chip} bg-info-soft text-info`}>{ko ? '새 책' : 'New'}</span>}
-                  <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{e.book.units.length} {ko ? '단원' : e.book.units.length === 1 ? 'unit' : 'units'} · {e.book.source}</span>
+                  <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{unitCount(e.book.units)} {ko ? '단원' : unitCount(e.book.units) === 1 ? 'unit' : 'units'} · {e.book.source}</span>
                 </div>
                 {p.classes.length > 0 && <p className="text-[length:calc(12px*var(--ts))] text-ink-3 mt-0.5">{ko ? '사용 반: ' : 'Used by '}{p.classes.join(', ')}</p>}
                 {p.absorbIds.length > 0 && <p className="text-[length:calc(12px*var(--ts))] text-ink-2 mt-0.5">{ko ? `${(e.book.absorbs || []).join(', ')} 책이 합쳐집니다` : `Folds in ${e.book.series} ${(e.book.absorbs || []).join(', ')}, whose classes move here.`}</p>}

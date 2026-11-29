@@ -9,7 +9,7 @@ import { getKSTDateString, classDot } from '@/lib/utils'
 import { teacherForClass } from '@/lib/classTeacher'
 import { loadAwayDays, type AwayDay } from '@/lib/calendarDays'
 import { STRANDS, STRAND_LABEL, splitUnitTitle } from '@/lib/curriculumCore'
-import { TERM_LABEL, academicYears, viewsFor, boardLanes, halfOf, holidayWeeks, teachingToColumns, termDates, todayPosition, viewWeeks, yearWeeks, type HolidayCounts, type View } from '@/lib/curriculumPacing'
+import { TERM_LABEL, academicYears, viewsFor, boardLanes, curriculumStart, halfOf, holidayWeeks, teachingToColumns, termDates, todayPosition, viewWeeks, yearWeeks, type HolidayCounts, type View } from '@/lib/curriculumPacing'
 import { barsAtWeek, planTogether, weekOfBar, type MapRow } from '@/lib/curriculumMap'
 import { usePlanner } from './usePlanner'
 import PeriodsLine from './PeriodsLine'
@@ -68,13 +68,13 @@ export default function ProgramMapView() {
     const m = new Map<number, { hc: HolidayCounts; cols: Set<number>; names: Map<number, string> }>()
     for (const g of GRADES) {
       const a = away[g] || []
-      const hs = holidayWeeks(a, yw.spring), hf = holidayWeeks(a, yw.fall)
+      const hs = holidayWeeks(a, yw.spring, curriculumStart(semesters, theYear, 'spring')), hf = holidayWeeks(a, yw.fall, curriculumStart(semesters, theYear, 'fall'))
       const names = new Map<number, string>()
       weeks.forEach(w => { const h = w.half || half; const key = view === 'year' && h === 'fall' ? w.n - yw.spring.length : w.n; const nm = (h === 'spring' ? hs : hf).get(key); if (nm) names.set(w.n, nm) })
       m.set(g, { hc: { spring: hs.size, fall: hf.size }, cols: new Set(names.keys()), names })
     }
     return m
-  }, [away, yw, weeks, view, half])
+  }, [away, yw, weeks, view, half, semesters, theYear])
 
   const rows = useMemo<MapRow[]>(() => {
     const out: MapRow[] = []

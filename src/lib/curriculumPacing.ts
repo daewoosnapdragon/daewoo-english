@@ -229,13 +229,21 @@ export function boardLanes(
 // ─── Holidays and today ──────────────────────────────────────────
 
 /** Weeks with three or more away days (days off or trips for the grade) are drawn as holiday weeks. */
-export function holidayWeeks(away: { date: string; reason: string }[], weeks: Week[]): Map<number, string> {
+export function holidayWeeks(away: { date: string; reason: string }[], weeks: Week[], curriculumFrom?: string | null): Map<number, string> {
   const out = new Map<number, string>()
   for (const w of weeks) {
     const hits = away.filter(a => a.date >= w.monday && a.date <= w.friday)
     if (hits.length >= 3) out.set(w.n, hits[0].reason)
+    // Before the books start (level testing at the start of a term): a week with three or more of its days before it has no book teaching either.
+    else if (curriculumFrom && addDays(w.monday, 2) < curriculumFrom) out.set(w.n, 'Before the curriculum starts')
   }
   return out
+}
+
+/** The day the books start in a half: the earliest "Curriculum starts" date set on its semesters in Settings, or null when
+ *  none is set (they start with the term). The weeks before it are for level testing and count as no teaching weeks. */
+export function curriculumStart(semesters: (SemesterLike & { curriculum_start_date?: string | null })[], year: string, half: Half): string | null {
+  return semesters.filter(s => s.academic_year === year && s.type.startsWith(half)).map(s => s.curriculum_start_date).filter((d): d is string => !!d).sort()[0] || null
 }
 
 /** Today as a position in the view's weeks: week number plus the fraction of the week gone (Mon 0 … Fri 0.8), or null when outside. */

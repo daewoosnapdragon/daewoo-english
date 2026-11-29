@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { aimWeek, fitToTerm, masterRows, sectionEnds, totalWeeks, yearFor, barsForView, boardLanes, halfOf, holidayWeeks, layoutPacing, mondayOf, termDates, todayPosition, weekList, yearWeeks, type CurriculumPacing, type CurriculumPlacement } from '../curriculumPacing'
+import { aimWeek, curriculumStart, fitToTerm, masterRows, sectionEnds, totalWeeks, yearFor, barsForView, boardLanes, halfOf, holidayWeeks, layoutPacing, mondayOf, termDates, todayPosition, weekList, yearWeeks, type CurriculumPacing, type CurriculumPlacement } from '../curriculumPacing'
 import type { CurriculumBook, CurriculumSeries, CurriculumUnit } from '../curriculumCore'
 
 const sems = [
@@ -152,5 +152,29 @@ describe('the end of each section', () => {
   it('is nothing for a book numbered by unit', () => {
     const { us, rows } = mk(['Unit 1 · Pack and Go', 'Unit 2 · My Garden'])
     expect(sectionEnds(rows, us)).toEqual([])
+  })
+})
+
+describe('the curriculum start date', () => {
+  // Spring 2028 starts Thursday 2 March; level testing first, books from a later date.
+  const spring = weekList('2028-03-02', '2028-04-28')
+  it('is the earliest one set on the half\u2019s semesters, or none', () => {
+    expect(curriculumStart(sems, '2027-2028', 'spring')).toBeNull()
+    const set = sems.map(x => x.type === 'spring_final' ? { ...x, curriculum_start_date: '2028-03-20' } : x)
+    expect(curriculumStart(set, '2027-2028', 'spring')).toBe('2028-03-20')
+    expect(curriculumStart(set, '2027-2028', 'fall')).toBeNull()
+  })
+  it('makes the weeks before it weeks without books', () => {
+    const h = holidayWeeks([], spring, '2028-03-20')   // week 1 is Monday 28 Feb
+    expect(Array.from(h.keys())).toEqual([1, 2, 3])
+    expect(h.get(1)).toBe('Before the curriculum starts')
+  })
+  it('counts a week the books start late in (Thursday) as gone, and one they start early in (Tuesday) as taught', () => {
+    expect(Array.from(holidayWeeks([], spring, '2028-03-16').keys())).toEqual([1, 2, 3])
+    expect(Array.from(holidayWeeks([], spring, '2028-03-14').keys())).toEqual([1, 2])
+  })
+  it('keeps a real holiday\u2019s name in a week before the start', () => {
+    const away = ['2028-03-06', '2028-03-07', '2028-03-08'].map(date => ({ date, reason: 'Spring break' }))
+    expect(holidayWeeks(away, spring, '2028-03-20').get(2)).toBe('Spring break')
   })
 })

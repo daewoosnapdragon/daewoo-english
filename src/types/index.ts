@@ -113,6 +113,8 @@ export interface Semester {
   /** Set by supabase/migration-benchmarks-cutoffs.sql; the dashboard counts down to them. */
   midterm_cutoff_date?: string | null;
   report_card_cutoff_date?: string | null;
+  /** When the books start, after level testing at the start of the term; set by supabase/migration-semester-curriculum-start.sql. */
+  curriculum_start_date?: string | null;
   is_active: boolean;
   /** Visibility flag only -- hides the semester from pickers, keeps all data. */
   is_archived: boolean;
