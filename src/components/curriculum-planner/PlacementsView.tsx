@@ -12,7 +12,9 @@ import { usePlanner, type Planner } from './usePlanner'
 import PeriodsLine from './PeriodsLine'
 import { Copy, Loader2, Plus, Trash2 } from 'lucide-react'
 import BookLadderModal from './BookLadderModal'
-import { needsUpdate } from '@/lib/dbUpdate'
+import { needsUpdate, partNeedsUpdate } from '@/lib/dbUpdate'
+import { canSeeAdminJobs } from '@/lib/adminAuth'
+import { approveClass, classSnapshot, fetchApprovals, snapshotDiff, unapproveClass, type ClassApproval } from '@/lib/classApproval'
 import { conflictText, findConflicts } from '@/lib/classConflicts'
 
 // ─── Books by class: every class's books at a glance (everyone edits) ────────────────
@@ -57,16 +59,49 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
   const panelRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => { panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [activeKey, open])
 
+  // Approvals for the year shown. Hooks stay above the early returns; a reply for a year no longer shown is dropped.
+  const [approvals, setApprovals] = useState<{ data: ClassApproval[]; missing: boolean }>({ data: [], missing: false })
+  const [approvalsTick, setApprovalsTick] = useState(0)
+  const [approving, setApproving] = useState<string | null>(null) // a class
+  useEffect(() => {
+    let live = true
+    setApprovals({ data: [], missing: false })
+    fetchApprovals(theYear).then(r => {
+      if (!live) return
+      if (r.error) showToast(r.error)
+      setApprovals({ data: r.data, missing: r.missing })
+    })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [theYear, approvalsTick])
+
   if (p.loading) return <Loading rows={5} />
   if (p.missing) return <p className="text-[length:calc(12.5px*var(--ts))] text-warn">{/* supabase/migration-curriculum-catalogue.sql, supabase/migration-curriculum-placements.sql */}{p.missing === 'catalogue' ? needsUpdate({ en: 'curriculum catalog', ko: '교재 목록' }, ko) : needsUpdate({ en: 'curriculum placements', ko: '교재 배치' }, ko)}</p>
 
   const TERM_TAG: Record<Term, string> = { spring: ko ? '봄' : 'Sp', fall: ko ? '가을' : 'F', year: ko ? '한 해' : 'Yr' }
   // Clashes with the classes either side and last year, for this year's placements (plain const: no hooks after the early returns).
+  const modulesOf = (pl: CurriculumPlacement) => { const b = p.books.find(x => x.id === pl.book_id); const s = b ? seriesOf(b) : undefined; return s?.kind === 'anthology' ? planModuleKeys(p.pacing.filter(r => r.placement_id === pl.id), p.units) : [] }
   const flags = findConflicts({
     placements: p.placements, year: theYear, prevYear, books: p.books, series: p.series,
-    modulesOf: pl => { const b = p.books.find(x => x.id === pl.book_id); const s = b ? seriesOf(b) : undefined; return s?.kind === 'anthology' ? planModuleKeys(p.pacing.filter(r => r.placement_id === pl.id), p.units) : [] },
+    modulesOf,
   })
   const bookNameOf = (id: string) => { const b = p.books.find(x => x.id === id); return b ? bookName(b, seriesOf(b)) : '?' }
+  const canApprove = canSeeAdminJobs(currentTeacher)
+  const fmtDate = (iso: string) => { const d = new Date(iso); if (isNaN(d.getTime())) return ''; return ko ? `${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]}` }
+  const approveOrUndo = async (cls: string, approved: ClassApproval | undefined, snapshot: ReturnType<typeof classSnapshot>, flagCount: number) => {
+    if (!currentTeacher || approving) return
+    setApproving(cls)
+    try {
+      if (approved && snapshotDiff(approved.snapshot, snapshot, ko).length === 0) {
+        if (!await confirmDialog({ title: ko ? `${cls} ${theYear} 승인을 취소할까요?` : `Unapprove ${cls} ${theYear}?`, message: ko ? '승인 표시만 지워지고 교재 배치는 그대로입니다.' : 'This only clears the approval. The books stay as they are.', confirmLabel: ko ? '승인 취소' : 'Unapprove' })) return
+        if (fail(await unapproveClass(cls, theYear))) return
+      } else {
+        if (flagCount > 0 && !await confirmDialog({ title: ko ? '그래도 승인할까요?' : 'Approve anyway?', message: ko ? `${cls}에 겹침 ${flagCount}건이 있습니다.` : `${cls} has ${flagCount} ${flagCount === 1 ? 'flag' : 'flags'} on its books.`, confirmLabel: ko ? '승인' : 'Approve' })) return
+        if (fail(await approveClass(cls, theYear, snapshot, { id: currentTeacher.id, name: currentTeacher.name }))) return
+      }
+      setApprovalsTick(t => t + 1)
+    } finally { setApproving(null) }
+  }
   const showTags = terms.length > 1 || masters.some(x => !terms.includes(x.term))
   const chip = (pl: CurriculumPlacement) => {
     const book = p.books.find(b => b.id === pl.book_id)
@@ -104,6 +139,8 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
       </div>
       <div className="mb-4"><PeriodsLine year={theYear} /></div>
 
+      {/* supabase/migration-curriculum-class-approvals.sql */}
+      {approvals.missing && canApprove && <p className="text-[length:calc(12.5px*var(--ts))] text-warn mb-2">{partNeedsUpdate({ en: 'Approving', ko: '승인' }, { en: 'class approvals', ko: '반 승인' }, ko)}</p>}
       <div className="border border-rule rounded overflow-hidden bg-surface">
         <div className="grid border-b border-rule text-[length:calc(12px*var(--ts))] text-ink-2" style={{ gridTemplateColumns: `130px repeat(${GRADES.length}, minmax(0, 1fr))` }}>
           <div className="px-3 py-2">{ko ? '레벨' : 'Level'}</div>
@@ -115,11 +152,32 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
             // The subjects this class has any book in this year: one grid row each, then a row for + Place and Copy.
             const row = masters.filter(x => x.english_class === cls)
             const lanes = LANE_ORDER.filter(st => row.some(x => strandOf(x) === st))
+            const snapshot = classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)
+            const approved = approvals.data.find(a => a.english_class === cls && a.academic_year === theYear)
+            const diff = approved ? snapshotDiff(approved.snapshot, snapshot, ko) : []
+            const flagCount = row.reduce((n, x) => n + (flags.get(x.id) || []).length, 0)
+            const small = 'text-[length:calc(11.5px*var(--ts))]'
+            const btn = `h-6 px-1.5 rounded ${small} inline-flex items-center text-ink-3 hover:text-ink hover:bg-paper-2 disabled:opacity-50`
             return (
           <div className="grid border-b border-rule last:border-b-0" style={{ gridTemplateColumns: `130px repeat(${GRADES.length}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${lanes.length}, auto) 1fr` }}>
             <div className="px-3 py-2 flex items-start gap-2 pt-3" style={{ gridRow: `1 / span ${lanes.length + 1}` }}>
               <span className="w-2.5 h-2.5 rounded-full mt-1 shrink-0" style={{ background: classDot(cls as any) }} />
-              <span className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink">{cls}</span>
+              <div className="min-w-0 flex flex-col gap-0.5 items-start">
+                <span className="text-[length:calc(12.5px*var(--ts))] font-semibold text-ink">{cls}</span>
+                {approved && diff.length === 0 && <span className={`${small} text-ink-3`}><span className="text-good">{'\u2713'}</span> {ko ? `승인됨 · ${approved.approved_by_name} · ${fmtDate(approved.approved_at)}` : `Approved \u00b7 ${approved.approved_by_name} \u00b7 ${fmtDate(approved.approved_at)}`}</span>}
+                {approved && diff.length > 0 && (
+                  <>
+                    <span className={`${small} text-warn`}>{ko ? '승인 후 바뀜' : 'Changed since approved'}</span>
+                    {diff.slice(0, 6).map((d, i) => <span key={i} className={`${small} text-ink-3 leading-snug`}>{d}</span>)}
+                    {diff.length > 6 && <span className={`${small} text-ink-3`}>{ko ? `외 ${diff.length - 6}건` : `+${diff.length - 6} more`}</span>}
+                  </>
+                )}
+                {canApprove && !approvals.missing && (
+                  <button onClick={() => approveOrUndo(cls, approved, snapshot, flagCount)} disabled={approving === cls} className={btn}>
+                    {approved && diff.length === 0 ? (ko ? '승인 취소' : 'Unapprove') : (ko ? '승인' : 'Approve')}
+                  </button>
+                )}
+              </div>
             </div>
             {GRADES.map((grade, gi) => {
               const key = rowKey(cls, grade)
