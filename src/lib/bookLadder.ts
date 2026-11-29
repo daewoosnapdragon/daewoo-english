@@ -40,7 +40,8 @@ export const LADDERS: Ladder[] = [
 
 export interface Rung { key: string; series: string; level: string; book: CurriculumBook | null; pickable: boolean }
 export interface ResolvedTrack { id: string; then?: string; groups: { series: string; rungs: Rung[] }[] }
-export interface ResolvedLadder { strand: Strand; tracks: ResolvedTrack[] }
+/** `bookRung` maps every matching book id (retired twins included) to the key of the rung it belongs to. */
+export interface ResolvedLadder { strand: Strand; tracks: ResolvedTrack[]; bookRung?: Map<string, string> }
 
 const norm = (s: string) => (s || '').trim().toLowerCase()
 const isRetired = (b: CurriculumBook | null) => !!b && b.status === 'retired'
@@ -61,9 +62,9 @@ export function resolveLadders(books: CurriculumBook[], series: CurriculumSeries
     const ids = seriesIdsByName.get(norm(name))
     return ids ? books.filter(b => ids.has(b.series_id)) : []
   }
-  const ladders: ResolvedLadder[] = LADDERS.map(ladder => ({
-    strand: ladder.strand,
-    tracks: ladder.tracks.map(track => {
+  const ladders: ResolvedLadder[] = LADDERS.map(ladder => {
+    const bookRung = new Map<string, string>()
+    const tracks = ladder.tracks.map(track => {
       let index = 0
       const mk = (series: string, level: string, book: CurriculumBook | null): Rung => {
         if (book) used.add(book.id)
@@ -73,20 +74,23 @@ export function resolveLadders(books: CurriculumBook[], series: CurriculumSeries
         const inSeries = booksOf(g.series)
         if (g.levels === 'all') {
           const sorted = [...inSeries].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
-          return { series: g.series, rungs: sorted.map(b => mk(g.series, b.level_number, b)) }
+          return { series: g.series, rungs: sorted.map(b => { const rung = mk(g.series, b.level_number, b); bookRung.set(b.id, rung.key); return rung }) }
         }
         return {
           series: g.series,
           rungs: g.levels.map(level => {
             const hits = inSeries.filter(b => norm(b.level_number) === norm(level))
             const book = hits.find(b => b.status !== 'retired') ?? hits[0] ?? null
-            return mk(g.series, level, book)
+            const rung = mk(g.series, level, book)
+            hits.forEach(h => bookRung.set(h.id, rung.key))
+            return rung
           }),
         }
       })
       return { id: track.id, then: track.then, groups }
-    }),
-  }))
+    })
+    return { strand: ladder.strand, tracks, bookRung }
+  })
   const others = books.filter(b => !used.has(b.id) && b.status !== 'retired')
   return { ladders, others }
 }
@@ -98,9 +102,10 @@ const TERM_RANK: Record<Term, number> = { spring: 0, year: 1, fall: 2 }
 /**
  * Mark a ladder from last year's placements: the latest book on each track is `last`, the rungs
  * below it `lower`, and the next two steps up `next` and `jump` (retired rungs are stepped over,
- * missing ones count; at a track's end the walk carries on into its `then` track).
+ * missing ones count; at a track's end the walk carries on into its `then` track). With
+ * `onlyLast` (a class that is new this year, not moving up) only the `last` mark is made.
  */
-export function ladderMarks(ladder: ResolvedLadder, lastYear: CurriculumPlacement[]): Map<string, Mark> {
+export function ladderMarks(ladder: ResolvedLadder, lastYear: CurriculumPlacement[], opts: { onlyLast?: boolean } = {}): Map<string, Mark> {
   const marks = new Map<string, Mark>()
   const put = (key: string, m: Mark) => {
     const cur = marks.get(key)
@@ -113,14 +118,16 @@ export function ladderMarks(ladder: ResolvedLadder, lastYear: CurriculumPlacemen
     let bestAt = -1
     let bestRank = -1
     for (const p of lastYear) {
-      const at = rungs.findIndex(r => r.book?.id === p.book_id)
+      const key = ladder.bookRung?.get(p.book_id)
+      const at = rungs.findIndex(r => (key ? r.key === key : r.book?.id === p.book_id))
       if (at < 0) continue
       const rank = TERM_RANK[p.term] ?? -1
       if (rank > bestRank || (rank === bestRank && at > bestAt)) { bestRank = rank; bestAt = at }
     }
     if (bestAt < 0) continue
-    rungs.slice(0, bestAt).forEach(r => put(r.key, 'lower'))
+    if (!opts.onlyLast) rungs.slice(0, bestAt).forEach(r => put(r.key, 'lower'))
     put(rungs[bestAt].key, 'last')
+    if (opts.onlyLast) continue
     // Walk forward over this track, then into the linked ones.
     const ahead: Rung[] = rungs.slice(bestAt + 1)
     const seen = new Set([track.id])

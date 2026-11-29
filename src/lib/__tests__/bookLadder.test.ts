@@ -150,6 +150,35 @@ describe('ladderMarks', () => {
     expect(m['Rich Reading Basic 3 Plus']).toBe('next')
     expect(m['Rich Reading Basic 3']).toBeUndefined()
   })
+  it('still marks a retired book from last year as last', () => {
+    const books = fullBooks().map(b => (b.id === 'rich-Basic 3' ? { ...b, status: 'retired' } : b)) as CurriculumBook[]
+    const l = ladderOf(resolveLadders(books, allSeries), 'reading')
+    const m = marksFor(l, [pl('a', 'rich-Basic 3', 'fall')])
+    expect(m['Rich Reading Basic 3']).toBe('last')
+    expect(m['Rich Reading Basic 3 Plus']).toBe('next')
+  })
+  it('jumps over a retired rung', () => {
+    const books = fullBooks().map(b => (b.id === 'rich-Basic 3' ? { ...b, status: 'retired' } : b)) as CurriculumBook[]
+    const l = ladderOf(resolveLadders(books, allSeries), 'reading')
+    const m = marksFor(l, [pl('a', 'rich-Basic 2 Plus', 'fall')])
+    expect(m['Rich Reading Basic 3 Plus']).toBe('next')
+    expect(m['Rich Reading Intermediate 1']).toBe('jump')
+    expect(m['Rich Reading Basic 3']).toBeUndefined()
+  })
+  it('finds the rung for a retired twin of the in-use book', () => {
+    const books = [...fullBooks(), bk('rich-old', 'rich', 'Basic 2', 'retired')]
+    const l = ladderOf(resolveLadders(books, allSeries), 'reading')
+    const m = marksFor(l, [pl('a', 'rich-old', 'fall')])
+    expect(m['Rich Reading Basic 2']).toBe('last')
+    expect(m['Rich Reading Basic 2 Plus']).toBe('next')
+    expect(m['Rich Reading Basic 3']).toBe('jump')
+  })
+  it('with onlyLast (a new first-grade class) marks just last year\'s book', () => {
+    const l = reading()
+    const m = ladderMarks(l, [pl('a', 'rich-Basic 3', 'fall')], { onlyLast: true })
+    expect(Array.from(m.values())).toEqual(['last'])
+    expect(m.get(rungKey(l, 'Rich Reading', 'Basic 3'))).toBe('last')
+  })
   it('has no next at the end of a ladder', () => {
     const l = ladderOf(resolveLadders(fullBooks(), allSeries), 'speaking')
     const m = marksFor(l, [pl('a', 'hih-6', 'fall')])
