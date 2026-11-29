@@ -6,7 +6,7 @@ import { insertInBookOrder, parseParts } from '@/lib/classPlan'
 import { saveBook, saveSeries, saveUnit, saveObjective } from '@/lib/curriculumData'
 import { norm } from '@/lib/planLinks'
 import { pacingRestorePlan, restoreIsEmpty, snapshotTouches, type PacingRowLike, type PacingSnapshot } from '@/lib/pacingUndo'
-import type { CurriculumBook, CurriculumSeries, CurriculumUnit, Strand } from '@/lib/curriculumCore'
+import { isOwnSeries, type CurriculumBook, type CurriculumSeries, type CurriculumUnit, type Strand } from '@/lib/curriculumCore'
 import { type CurriculumPacing, type CurriculumPlacement, type SemesterLike, type Term, type UnitDone } from '@/lib/curriculumPacing'
 
 // ─── Class plans: the reads and writes ───────────────────────────
@@ -88,6 +88,29 @@ export async function deletePlacement(id: string, label: string): Promise<string
   const { error } = await supabase.from('curriculum_placements').delete().eq('id', id)
   if (!error) logActivity('deleted', `Placement: ${label}`, { path: PATH })
   return msg(error)
+}
+
+/**
+ * Takes a whole book off one class's plan from Class plans: the placement goes, and its plan rows with it.
+ * A book the teachers made themselves (series "Other", e.g. My units) that no other class uses is deleted too,
+ * so it doesn't linger on the Bookshelf. Lesson plans already written keep their words.
+ */
+export async function takeBookOff(
+  pl: CurriculumPlacement,
+  planner: { books: CurriculumBook[]; series: CurriculumSeries[] },
+  label: string,
+): Promise<string | null> {
+  const { error } = await supabase.from('curriculum_placements').delete().eq('id', pl.id)
+  if (error) return msg(error)
+  logActivity('deleted', `Placement: ${label}`, { path: '/curriculum' })
+  const book = planner.books.find(b => b.id === pl.book_id)
+  const own = !!book && isOwnSeries(planner.series.find(s => s.id === book.series_id)?.name)
+  if (!own) return null
+  // Asked of the database: another class may have placed the same book since the page loaded.
+  const { data: still, error: se } = await supabase.from('curriculum_placements').select('id').eq('book_id', pl.book_id).limit(1)
+  if (se || (still || []).length) return null
+  const { error: be } = await supabase.from('curriculum_books').delete().eq('id', pl.book_id)
+  return be ? 'The book is off the plan. Its own units could not be tidied away; they are still on the Bookshelf.' : null
 }
 
 export async function setPacingWeeks(id: string, weeks: number, label: string): Promise<string | null> {

@@ -33,7 +33,7 @@ vi.mock('@/lib/curriculumData', () => ({
   saveObjective: vi.fn(async () => null),
 }))
 
-import { addOwnUnit, deleteOwnUnit, rememberLine, MY_UNITS } from '@/lib/curriculumPlacementsData'
+import { addOwnUnit, deleteOwnUnit, rememberLine, takeBookOff, MY_UNITS } from '@/lib/curriculumPlacementsData'
 import { saveBook, saveUnit, saveObjective } from '@/lib/curriculumData'
 import { logActivity } from '@/lib/activity'
 
@@ -163,6 +163,36 @@ describe('deleteOwnUnit', () => {
     db.fail = 'curriculum_units|delete'
     expect(await deleteOwnUnit('u1', 'p1', planner, 'Debate')).toBe('nope')
     expect(deletes()).toEqual(['curriculum_pacing:unit_id=u1', 'curriculum_units:id=u1'])
+    expect(logActivity).not.toHaveBeenCalled()
+  })
+})
+
+describe('takeBookOff', () => {
+  const series = [{ id: 's-pub', name: 'Into Reading' }, { id: 's-own', name: 'Other' }] as any
+  const books = [{ id: 'b-pub', series_id: 's-pub', title: 'Into Reading 2' }, { id: 'b-own', series_id: 's-own', title: MY_UNITS }] as any
+  const pl = (book_id: string) => ({ id: 'p1', book_id, english_class: 'Daisy', grade: 2, academic_year: '2026', term: 'year', is_master: true }) as any
+  const deletes = () => calls.filter(c => c.op === 'delete').map(c => `${c.table}:${c.eq!.map(e => e.join('=')).join(',')}`)
+
+  it("a publisher's book: only the class's placement goes (its plan rows go with it); the book stays", async () => {
+    expect(await takeBookOff(pl('b-pub'), { books, series }, 'Into Reading 2 · Daisy G2')).toBeNull()
+    expect(deletes()).toEqual(['curriculum_placements:id=p1'])
+    expect(logActivity).toHaveBeenCalledWith('deleted', 'Placement: Into Reading 2 · Daisy G2', { path: '/curriculum' })
+  })
+
+  it('a book the teachers made, used by no other class: the book goes too', async () => {
+    expect(await takeBookOff(pl('b-own'), { books, series }, 'My units')).toBeNull()
+    expect(deletes()).toEqual(['curriculum_placements:id=p1', 'curriculum_books:id=b-own'])
+  })
+
+  it('never touches lesson plans already written', async () => {
+    await takeBookOff(pl('b-own'), { books, series }, 'My units')
+    expect(calls.some(c => c.table === 'parent_calendar')).toBe(false)
+  })
+
+  it('a failed take-off comes back as its message and deletes nothing else', async () => {
+    db.fail = 'curriculum_placements|delete'
+    expect(await takeBookOff(pl('b-own'), { books, series }, 'My units')).toBe('nope')
+    expect(deletes()).toEqual(['curriculum_placements:id=p1'])
     expect(logActivity).not.toHaveBeenCalled()
   })
 })

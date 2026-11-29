@@ -10,7 +10,7 @@ import { TERM_LABEL, academicYears, addDays, aimWeek, mondayOf, masterRows, plac
 import { schoolWeekLabels, stretchModule } from '@/lib/classDrift'
 import { changedWeeks, classKey, columnOfTeaching, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels, withinRoom } from '@/lib/yearPlan'
 import { followOnStarts, hasSections, lineStop, monthLabelCols, othersOnBook, sectionRuns, sparseWeekCols, zoomWindow } from '@/lib/classPlan'
-import { MY_UNITS, offerPacingUndo, patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
+import { MY_UNITS, offerPacingUndo, patchMasterRows, setReviewWeeks, takeBookOff } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
 import { useClassDrift, type Hol } from './useClassDrift'
@@ -97,7 +97,7 @@ function readOpen(cls: string): number[] | null {
 function writeOpen(cls: string, grades: number[]) { try { localStorage.setItem(openKey(cls), JSON.stringify(grades)) } catch { /* private mode */ } }
 
 export default function ClassPlanView({ year, onYear }: { year: string; onYear: (y: string) => void }) {
-  const { currentTeacher, language, semesters, activeSemester, showToast, sp } = useApp()
+  const { currentTeacher, language, semesters, activeSemester, showToast, confirmDialog, sp } = useApp()
   const ko = language === 'ko'
   const p = usePlanner()
   const canManage = currentTeacher?.role === 'admin' || !!currentTeacher?.is_head_teacher
@@ -705,6 +705,25 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     })
   }
 
+  /** Takes the whole book off this class's plan, after asking. Lesson plans already written keep their words. */
+  const takeOff = async (pl: CurriculumPlacement) => {
+    const name = labelOf(pl), own = isOwnSeries(seriesOf(bookOf(pl))?.name), n = rowsOf(pl.id).length
+    const ok = await confirmDialog({
+      title: ko ? '이 책을 계획에서 뺄까요?' : `Take ${name} off the plan?`,
+      message: ko
+        ? `${name}을(를) ${pl.english_class} ${pl.grade}학년 ${pl.academic_year} 계획에서 뺍니다${n ? ` (단원 ${n}개)` : ''}.${own ? ' 직접 만든 책이라 단원도 함께 지워집니다.' : ' Books by class에서도 빠집니다.'} 이미 쓴 레슨 플랜은 그대로입니다.`
+        : `${name} comes off ${pl.english_class} Grade ${pl.grade}’s ${pl.academic_year} plan${n ? `, with its ${n} ${n === 1 ? 'unit' : 'units'}` : ''}.${own ? ' The teachers made this book, so its units are deleted too.' : ' It also comes off Books by class.'} Lesson plans already written keep their words.`,
+      confirmLabel: ko ? '빼기' : 'Take off', danger: true,
+    })
+    if (!ok) return
+    setSaving(true)
+    try {
+      const err = await takeBookOff(pl, { books: p.books, series: p.series }, `${name} · ${pl.english_class} G${pl.grade}`)
+      await p.reload()
+      if (err) showToast(err); else showToast(ko ? `${name}을(를) 계획에서 뺐습니다` : `${name} is off the plan`)
+    } finally { setSaving(false) }
+  }
+
   const openBookPop = (e: React.MouseEvent, pl: CurriculumPlacement) => {
     const rc = (e.currentTarget as HTMLElement).getBoundingClientRect()
     setRvPop(null)
@@ -725,7 +744,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
               {(pls.length > 1 || pl.term !== 'year') && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
             </>
             return canEdit
-              ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${ko ? TERM_LABEL[pl.term].ko : TERM_LABEL[pl.term].en}: ${ko ? '눌러서 제안 길이로 되돌리기' : 'click to reset it to the suggested lengths'}`}
+              ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${ko ? TERM_LABEL[pl.term].ko : TERM_LABEL[pl.term].en}: ${ko ? '눌러서 길이를 되돌리거나 계획에서 빼기' : 'click to reset its lengths or take it off the plan'}`}
                   className={`min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
               : <div key={pl.id} title={labelOf(pl)} className="min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5">{inner}</div>
           })}
@@ -942,11 +961,15 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
             </p>
             <button disabled={same || saving} onClick={() => { setBookPop(null); void save(pl, suggested, 'reset to suggested lengths on the class plan') }}
               className={`${btn} self-start disabled:opacity-40`}><RotateCcw size={12} />{ko ? '제안 길이로 되돌리기' : 'Reset to suggested lengths'}</button>
+            <div className="border-t border-rule pt-2">
+              <button disabled={saving} onClick={() => { setBookPop(null); void takeOff(pl) }}
+                className={`${btnBase} border-rule-2 text-bad hover:bg-paper-2 self-start disabled:opacity-40`}><Trash2 size={12} aria-hidden />{ko ? '이 계획에서 빼기' : 'Take off this plan'}</button>
+            </div>
           </div>
         )
       })()}
       {canEdit && mine.some(x => rowsOf(x.id).some(rr => Math.abs(Number(rr.weeks) - (p.units.find(u => u.id === rr.unit_id)?.default_weeks || 2)) > 1e-9)) && (
-        <p className="text-[length:calc(11.5px*var(--ts))] text-ink-3 -mt-1 inline-flex items-center gap-1"><RotateCcw size={11} />{ko ? '바꾼 길이는 교재 이름을 눌러 제안 길이로 되돌릴 수 있습니다.' : 'Changed lengths can be reset to the suggested ones: click the book’s name.'}</p>
+        <p className="text-[length:calc(11.5px*var(--ts))] text-ink-3 -mt-1 inline-flex items-center gap-1"><RotateCcw size={11} />{ko ? '교재 이름을 누르면 길이를 되돌리거나 계획에서 뺄 수 있습니다.' : 'Click a book’s name to reset its lengths or take it off the plan.'}</p>
       )}
     </div>
   )
