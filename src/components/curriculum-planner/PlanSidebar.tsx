@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { GRADES } from '@/types'
 import { bookName, bookTone, colorHex, splitUnitTitle, type CurriculumUnit } from '@/lib/curriculumCore'
 import { TERM_LABEL, groupByModule, masterRows, type Term } from '@/lib/curriculumPacing'
-import { addOwnBook, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
+import { addOwnBook, dropPacingMany, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
 import { useApp } from '@/lib/context'
 import type { Planner } from './usePlanner'
 import { ChevronDown, ChevronRight, Loader2, Plus } from 'lucide-react'
@@ -26,14 +26,15 @@ interface Props { p: Planner; cls: string; year: string; grade: number; onGrade:
 
 export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko, me, fail }: Props) {
   const isAdmin = useApp().currentTeacher?.role === 'admin'
-  const [ticked, setTicked] = useState<Set<string>>(new Set())
+  const [ticked, setTicked] = useState<Set<string>>(new Set())    // units not on the plan, ticked to add
+  const [untick, setUntick] = useState<Set<string>>(new Set())    // units on the plan, unticked to take off
   const [closed, setClosed] = useState<Set<string>>(new Set())   // placements folded; open by default
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
   const [target, setTarget] = useState<{ cls: string; grade: number; year: string } | null>(null)   // where the open form saves, fixed when it opened
   const [draft, setDraft] = useState<OwnBookDraft>({ title: '', kind: 'Novel study', term: 'spring', parts: '' })
 
-  useEffect(() => { setTicked(new Set()) }, [cls, year, grade])
+  useEffect(() => { setTicked(new Set()); setUntick(new Set()) }, [cls, year, grade])
   useEffect(() => {
     if (target && (target.cls !== cls || target.year !== year)) { setAdding(false); setTarget(null); setDraft(d => ({ title: '', kind: d.kind, term: d.term, parts: '' })) }
   }, [cls, year, target])
@@ -42,26 +43,42 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   const placedBy = (plId: string) => new Set(masterRows(p.pacing, plId).map(r => r.unit_id))
   const unitsOf = (bookId: string) => p.units.filter(u => u.book_id === bookId).sort((a, b) => a.sort_order - b.sort_order)
 
-  const toggle = (id: string) => setTicked(t => { const n = new Set(t); if (n.has(id)) n.delete(id); else n.add(id); return n })
-  const setMany = (ids: string[], on: boolean) => setTicked(t => { const n = new Set(t); ids.forEach(id => on ? n.add(id) : n.delete(id)); return n })
+  // A tick means "on the plan after saving": ticking a unit that is not on it adds it; unticking one that is takes it off.
+  const flip = (set: React.Dispatch<React.SetStateAction<Set<string>>>, id: string) => set(t => { const n = new Set(t); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const toggle = (id: string, placed: boolean) => flip(placed ? setUntick : setTicked, id)
+  const isOn = (id: string, placed: boolean) => placed ? !untick.has(id) : ticked.has(id)
+  const setMany = (units: { id: string; placed: boolean }[], on: boolean) => {
+    setTicked(t => { const n = new Set(t); units.filter(u => !u.placed).forEach(u => on ? n.add(u.id) : n.delete(u.id)); return n })
+    setUntick(t => { const n = new Set(t); units.filter(u => u.placed).forEach(u => on ? n.delete(u.id) : n.add(u.id)); return n })
+  }
   const fold = (id: string) => setClosed(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
   const count = pls.reduce((n, pl) => { const have = placedBy(pl.id); return n + unitsOf(pl.book_id).filter(u => ticked.has(u.id) && !have.has(u.id)).length }, 0)
+  const offCount = pls.reduce((n, pl) => n + masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).length, 0)
 
-  const addToPlan = async () => {
-    if (busy || !count) return
+  // Takes the unticked units off first, then adds the ticked ones in book order.
+  const save = async () => {
+    if (busy || (!count && !offCount)) return
     setBusy(true)
     try {
+      for (const pl of pls) {
+        const off = masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).map(r => r.id)
+        if (!off.length) continue
+        const b = p.books.find(x => x.id === pl.book_id)
+        const label = `${b ? bookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
+        if (fail(await dropPacingMany(off, label))) { await p.reload(); return }
+      }
+      const fresh = offCount ? p.pacing.filter(r => !untick.has(r.unit_id) || !pls.some(pl => pl.id === r.placement_id)) : p.pacing
       for (const pl of pls) {
         const bookUnits = unitsOf(pl.book_id), have = placedBy(pl.id)
         const toPlace = bookUnits.filter(u => ticked.has(u.id) && !have.has(u.id))
         if (!toPlace.length) continue
         const b = p.books.find(x => x.id === pl.book_id)
         const label = `${b ? bookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
-        if (fail(await placeUnits(pl.id, toPlace, masterRows(p.pacing, pl.id), bookUnits, label))) { await p.reload(); return }
+        if (fail(await placeUnits(pl.id, toPlace, masterRows(fresh, pl.id), bookUnits, label))) { await p.reload(); return }
       }
       await p.reload()
-      setTicked(new Set())
+      setTicked(new Set()); setUntick(new Set())
     } finally { setBusy(false) }
   }
 
@@ -82,10 +99,10 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   const unitRow = (u: CurriculumUnit, placed: boolean, indent: boolean) => {
     const t = splitUnitTitle(u.title)
     return (
-      <label key={u.id} className={`flex items-center gap-2 px-2 py-1 ${indent ? 'pl-6' : ''} ${placed || !canEdit ? 'opacity-50' : 'cursor-pointer hover:bg-paper'}`} title={placed ? (ko ? '이미 계획에 있습니다' : 'Already on the plan') : u.title}>
-        <input type="checkbox" checked={placed || ticked.has(u.id)} disabled={placed || !canEdit} onChange={() => toggle(u.id)} />
+      <label key={u.id} className={`flex items-center gap-2 px-2 py-1 ${indent ? 'pl-6' : ''} ${!canEdit ? 'opacity-50' : 'cursor-pointer hover:bg-paper'}`} title={placed ? (untick.has(u.id) ? (ko ? '저장하면 계획에서 빠집니다' : 'Comes off the plan when you save') : (ko ? '계획에 있습니다 · 체크를 풀면 뺍니다' : 'On the plan · untick to take it off')) : u.title}>
+        <input type="checkbox" checked={isOn(u.id, placed)} disabled={!canEdit} onChange={() => toggle(u.id, placed)} />
         {t.badge.length <= 8 && t.badge ? <span className="text-[length:calc(11px*var(--ts))] text-ink-3 w-10 shrink-0">{t.badge}</span> : null}
-        <span className={`text-[length:calc(12px*var(--ts))] text-ink truncate ${placed ? 'line-through' : ''}`}>{t.name}</span>
+        <span className={`text-[length:calc(12px*var(--ts))] truncate ${placed && untick.has(u.id) ? 'line-through text-ink-3' : placed ? 'text-ink font-medium' : 'text-ink'}`}>{t.name}</span>
       </label>
     )
   }
@@ -121,14 +138,13 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
                 ? <p className="m-0 px-3 pb-2 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '이 책에는 아직 단원이 없습니다.' : 'No units in this book yet.'}</p>
                 : isAnth
                   ? groupByModule(us).map(g => {
-                    const ids = g.units.filter(u => !have.has(u.id)).map(u => u.id)
-                    const all = ids.length > 0 && ids.every(id => ticked.has(id)), some = ids.some(id => ticked.has(id))
+                    const all = g.units.length > 0 && g.units.every(u => isOn(u.id, have.has(u.id))), some = g.units.some(u => isOn(u.id, have.has(u.id)))
                     return (
                       <div key={g.key}>
-                        <label className={`flex items-center gap-2 px-2 py-1 bg-paper-2 ${ids.length && canEdit ? 'cursor-pointer' : 'opacity-50'}`}>
-                          <input type="checkbox" checked={ids.length === 0 || all} disabled={!ids.length || !canEdit} ref={el => { if (el) el.indeterminate = some && !all }} onChange={() => setMany(ids, !all)} />
+                        <label className={`flex items-center gap-2 px-2 py-1 bg-paper-2 ${canEdit ? 'cursor-pointer' : 'opacity-50'}`}>
+                          <input type="checkbox" checked={all} disabled={!canEdit} ref={el => { if (el) el.indeterminate = some && !all }} onChange={() => setMany(g.units.map(u => ({ id: u.id, placed: have.has(u.id) })), !all)} />
                           <span className="text-[length:calc(11.5px*var(--ts))] font-semibold text-ink truncate">{g.label}</span>
-                          <span className="ml-auto text-[length:calc(11px*var(--ts))] text-ink-3">{g.units.length - ids.length}/{g.units.length}</span>
+                          <span className="ml-auto text-[length:calc(11px*var(--ts))] text-ink-3">{g.units.filter(u => have.has(u.id)).length}/{g.units.length}</span>
                         </label>
                         {g.units.map(u => unitRow(u, have.has(u.id), true))}
                       </div>
@@ -142,9 +158,11 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
       {canEdit && (
         <div className="border-t border-rule p-2 flex flex-col gap-2">
           {pls.length > 0 && (
-            <button onClick={addToPlan} disabled={!count || busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
+            <button onClick={save} disabled={(!count && !offCount) || busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
               {busy && <Loader2 size={13} className="animate-spin" />}
-              {ko ? `계획에 ${count}개 단원 추가` : `Add ${count} ${count === 1 ? 'unit' : 'units'} to the plan`}
+              {ko
+                ? (offCount && count ? `${count}개 추가, ${offCount}개 빼기` : offCount ? `계획에서 ${offCount}개 단원 빼기` : `계획에 ${count}개 단원 추가`)
+                : offCount && count ? `Add ${count}, take ${offCount} off` : offCount ? `Take ${offCount} ${offCount === 1 ? 'unit' : 'units'} off the plan` : `Add ${count} ${count === 1 ? 'unit' : 'units'} to the plan`}
             </button>
           )}
           {!adding
