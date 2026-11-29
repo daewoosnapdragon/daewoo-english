@@ -39,10 +39,10 @@ export function findConflicts(input: ConflictInput): Map<string, Conflict[]> {
       rungOf.set(bookId, { track: key.slice(0, at), idx: Number(key.slice(at + 1)) })
     })
   }
-  /** Where a book sits on a ladder; nothing for a book with no series, a retired one, or one off the ladders. */
+  /** Where a book sits on a ladder (a retired book by its rung); nothing for a book with no series or one off the ladders. */
   const rung = (bookId: string) => {
     const b = bookById.get(bookId)
-    if (!b || b.status === 'retired' || !seriesById.has(b.series_id)) return null
+    if (!b || !seriesById.has(b.series_id)) return null
     return rungOf.get(bookId) ?? null
   }
   /** The hardest placement per ladder track (ties: the later term). */

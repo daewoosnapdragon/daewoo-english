@@ -14,7 +14,7 @@ const pl = (cls: string, grade: number, book_id: string, term: Term = 'spring', 
 
 const series = [se('rich', 'Rich Reading'), se('easy', 'Easy Reading'), se('into', 'Into Reading', 'anthology'), se('sp', 'Super Phonics'), se('sor', 'Science of Reading'), se('hih', 'Hand in Hand'), se('misc', 'Misc')]
 const books = [
-  bk('rb1', 'rich', 'Basic 1'), bk('rb2', 'rich', 'Basic 2'), bk('rb3', 'rich', 'Basic 3'), bk('rb3r', 'rich', 'Basic 3 Plus', 'retired'),
+  bk('rb1', 'rich', 'Basic 1'), bk('rb2', 'rich', 'Basic 2'), bk('rb3', 'rich', 'Basic 3'), bk('rb3r', 'rich', 'Basic 3 Plus', 'retired'), bk('rb3old', 'rich', 'Basic 3', 'retired'),
   bk('into1', 'into', '1'), bk('sp3', 'sp', '3'), bk('sp5', 'sp', '5'), bk('sor1', 'sor', '1'), bk('sor4', 'sor', '4'),
   bk('hih2', 'hih', '2'), bk('loose', 'misc', 'X'), bk('nos', 'ghost', '1'),
 ]
@@ -103,8 +103,12 @@ describe('harder / easier than the neighbour', () => {
     const m = run([pl('Lily', 3, 'rb3'), pl('Camellia', 3, 'rb2')])
     expect(m.size).toBe(2)
   })
-  it('ignores books with no series, retired books and books off the ladder', () => {
-    for (const id of ['nos', 'loose', 'rb3r']) {
+  it('compares a retired book by its rung', () => {
+    const a = pl('Camellia', 3, 'rb3r'), b = pl('Daisy', 3, 'rb1')
+    expect(kinds(run([a, b]), a.id)).toEqual(['harder-than-above'])
+  })
+  it('ignores books with no series and books off the ladder', () => {
+    for (const id of ['nos', 'loose']) {
       expect(run([pl('Camellia', 3, id), pl('Daisy', 3, 'rb1')]).size).toBe(0)
       expect(run([pl('Camellia', 3, 'rb1'), pl('Daisy', 3, id)]).size).toBe(0)
     }
@@ -117,6 +121,10 @@ describe('backwards from last year', () => {
     const now = pl('Camellia', 3, 'rb2')
     const m = run([last(2, 'rb3'), now])
     expect(m.get(now.id)).toEqual([{ kind: 'backwards', otherClass: null, otherBookId: 'rb3' }])
+  })
+  it('flags from a last-year placement on a retired twin of the rung', () => {
+    const now = pl('Camellia', 3, 'rb2')
+    expect(kinds(run([last(2, 'rb3old'), now]), now.id)).toEqual(['backwards'])
   })
   it('is quiet when equal or harder, and for G1', () => {
     expect(run([last(2, 'rb2'), pl('Camellia', 3, 'rb2')]).size).toBe(0)
