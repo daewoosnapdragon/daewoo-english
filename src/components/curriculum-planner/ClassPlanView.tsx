@@ -13,6 +13,7 @@ import { followOnStarts, zoomWindow } from '@/lib/classPlan'
 import { patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
+import PlanSidebar, { SIDEBAR_GRADE_KEY } from './PlanSidebar'
 import { ChevronLeft, ChevronRight, Loader2, RotateCcw, Trash2 } from 'lucide-react'
 
 // ─── Class plans: the one pacing screen ──────────────────────────────────
@@ -100,13 +101,18 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   // Which grades are open, per class, remembered in this browser; every grade on a first visit.
   const [openMap, setOpenMap] = useState<Record<string, number[]>>({})
   const openGrades = openMap[cls] ?? readOpen(cls) ?? [...GRADES]
+  // The sidebar's grade follows the last grade section opened; remembered in this browser.
+  const [sbGrade, setSbGrade] = useState<number>(() => { try { const g = Number(localStorage.getItem(SIDEBAR_GRADE_KEY)); return (GRADES as number[]).includes(g) ? g : GRADES[0] } catch { return GRADES[0] } })
+  const pickSbGrade = (g: number) => { setSbGrade(g); try { localStorage.setItem(SIDEBAR_GRADE_KEY, String(g)) } catch { /* private mode */ } }
   const toggleGrade = (g: number) => {
+    if (!openGrades.includes(g)) pickSbGrade(g)
     const next = GRADES.filter(x => x === g ? !openGrades.includes(g) : openGrades.includes(x))
     setOpenMap(m => ({ ...m, [cls]: next })); writeOpen(cls, next)
   }
   // A link (#plans?cls=&grade=&year=) opens on its class and year with that grade's section open.
   const clsRef = useRef(cls); clsRef.current = cls
   const onYearRef = useRef(onYear); onYearRef.current = onYear
+  const pickRef = useRef(pickSbGrade); pickRef.current = pickSbGrade
   useEffect(() => {
     const apply = () => {
       const l = readLink()
@@ -114,6 +120,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       const c = l.cls && (PLACED_ENGLISH_CLASSES as string[]).includes(l.cls) ? l.cls : clsRef.current
       if (c !== clsRef.current) setCls(c)
       const g = l.grade
+      if (g && (GRADES as number[]).includes(g)) pickRef.current(g)
       if (g && (GRADES as number[]).includes(g)) setOpenMap(m => {
         const now = m[c] ?? readOpen(c) ?? [...GRADES]
         if (now.includes(g)) return m
@@ -581,7 +588,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       </div>
 
       <div className="flex gap-3 items-start">
-        {/* Task 6: PlanSidebar (grade chips, assigned books, Add to the plan) goes here, left of the table. */}
+        <PlanSidebar p={p} cls={cls} year={theYear} grade={sbGrade} onGrade={pickSbGrade} canEdit={canEdit} ko={ko} me={currentTeacher?.id || ''} fail={fail} />
         {/* One table: a section per grade, a line per subject with its books across the year */}
         <section ref={tableRef} className="flex-1 min-w-0 border border-rule rounded bg-surface overflow-x-auto">
           <div className="min-w-[860px]" role="table" aria-label={ko ? `${cls} 학급 계획` : `${cls} class plan`}>
