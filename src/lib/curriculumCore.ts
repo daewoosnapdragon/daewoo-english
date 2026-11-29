@@ -70,6 +70,8 @@ export interface CurriculumSeries { id: string; name: string; publisher: string;
 export interface CurriculumBook {
   id: string; series_id: string; level_number: string; title: string; status: BookStatus; drive_folder_url: string; notes: string
   created_at: string; updated_at: string
+  /** The teacher who added the book from Class plans; null for publisher books. */
+  created_by?: string | null
 }
 export interface CurriculumUnit {
   id: string; book_id: string; sort_order: number; title: string; summary: string; skill_tags: string[]; ccss_codes: string[]

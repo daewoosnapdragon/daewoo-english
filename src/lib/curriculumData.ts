@@ -118,10 +118,18 @@ export async function deleteSeries(id: string, name: string): Promise<string | n
   return msg(error)
 }
 
-export interface BookDraft { series_id: string; level_number: string; title: string; status: BookStatus; drive_folder_url: string; notes: string }
+export interface BookDraft { series_id: string; level_number: string; title: string; status: BookStatus; drive_folder_url: string; notes: string; created_by?: string }
 export async function saveBook(id: string | null, d: BookDraft, label: string): Promise<{ id: string | null; error: string | null }> {
   const row = { series_id: d.series_id, level_number: d.level_number.trim(), title: d.title.trim(), status: d.status, drive_folder_url: d.drive_folder_url.trim(), notes: d.notes.trim(), updated_at: new Date().toISOString() }
   if (!row.series_id) return { id: null, error: 'Pick a series' }
+  if (!id && d.created_by) {
+    // Who added it; a database without migration-curriculum-book-creator.sql saves the book without that.
+    let r = await supabase.from('curriculum_books').insert({ ...row, created_by: d.created_by }).select('id').single()
+    if (r.error && /created_by/.test(r.error.message)) r = await supabase.from('curriculum_books').insert(row).select('id').single()
+    if (r.error) return { id: null, error: r.error.message }
+    logActivity('created', `Book: ${label}`, { path: PATH })
+    return { id: r.data.id, error: null }
+  }
   if (id) {
     const { error } = await supabase.from('curriculum_books').update(row).eq('id', id)
     if (!error) logActivity('edited', `Book: ${label}`, { key: id, path: PATH })

@@ -2,7 +2,9 @@ import { supabase } from '@/lib/supabase'
 import { pacingPatchesJson, tryRpc } from '@/lib/curriculumRpc'
 import { fetchAll } from '@/lib/fetchAll'
 import { logActivity } from '@/lib/activity'
-import type { CurriculumUnit } from '@/lib/curriculumCore'
+import { insertInBookOrder, parseParts } from '@/lib/classPlan'
+import { saveBook, saveSeries } from '@/lib/curriculumData'
+import type { CurriculumSeries, CurriculumUnit, Strand } from '@/lib/curriculumCore'
 import type { CurriculumPacing, CurriculumPlacement, Term, UnitDone } from '@/lib/curriculumPacing'
 
 // ─── Class plans: the reads and writes ───────────────────────────
@@ -142,6 +144,61 @@ export async function addPacingMany(placementId: string, units: CurriculumUnit[]
   const { error } = await supabase.from('curriculum_pacing').insert(rows)
   if (!error) logActivity('edited', `Pacing: added ${rows.length} to ${label}`, { path: PATH })
   return msg(error)
+}
+
+/** Puts units into a class's plan at their place in the book's order; rows already there keep their weeks and are renumbered if they moved. */
+export async function placeUnits(placementId: string, adding: CurriculumUnit[], existing: CurriculumPacing[], bookUnits: CurriculumUnit[], label: string): Promise<string | null> {
+  const order = insertInBookOrder(existing.map(r => ({ id: r.id, unit_id: r.unit_id, sort_order: r.sort_order })), adding, bookUnits)
+  const weeksOf = new Map(adding.map(u => [u.id, u.default_weeks || 2]))
+  const fresh = order.filter(r => !r.id).map(r => ({ placement_id: placementId, unit_id: r.unit_id, sort_order: r.sort_order, weeks: weeksOf.get(r.unit_id) || 2, owner: 'master' }))
+  if (!fresh.length) return null
+  const { data, error } = await supabase.from('curriculum_pacing').insert(fresh).select('id, unit_id')
+  if (error) return error.message
+  const newId = new Map(((data || []) as { id: string; unit_id: string }[]).map(r => [r.unit_id, r.id]))
+  const moved = order.filter(r => r.id && existing.find(e => e.id === r.id)?.sort_order !== r.sort_order) as { id: string; unit_id: string; sort_order: number }[]
+  if (moved.length) {
+    const ids = order.map(r => r.id || newId.get(r.unit_id)).filter((x): x is string => !!x)
+    const rpc = await tryRpc('curriculum_set_order', { p_table: 'curriculum_pacing', p_ids: ids })
+    if (rpc.missing) {
+      for (const r of moved) {
+        const { error: e } = await supabase.from('curriculum_pacing').update({ sort_order: r.sort_order }).eq('id', r.id)
+        if (e) return e.message
+      }
+    } else if (rpc.error) return rpc.error
+  }
+  logActivity('edited', `Pacing: added ${fresh.length} to ${label}`, { path: PATH })
+  return null
+}
+
+/** Gives a class a book with no units yet; the units are placed one by one afterwards. */
+export async function assignBook(d: PlacementDraft, teacherId: string, label: string): Promise<{ id: string | null; error: string | null }> {
+  return createPlacement(d, [], teacherId, label)
+}
+
+export interface OwnBookDraft { title: string; kind: 'Novel study' | 'Reading' | 'Grammar' | 'Phonics' | 'Speaking' | 'Writing' | 'Other'; term: Term; parts: string }
+
+/** A teacher's own book (a novel, a workbook): its series is the kind, its units are the parts, and it is assigned to the class. */
+export async function addOwnBook(d: OwnBookDraft, at: { english_class: string; grade: number; academic_year: string }, teacherId: string, series: CurriculumSeries[]): Promise<{ bookId: string | null; placementId: string | null; error: string | null }> {
+  const title = d.title.trim()
+  if (!title) return { bookId: null, placementId: null, error: 'Give the book a title' }
+  const parts = parseParts(d.parts)
+  if (!parts.length) return { bookId: null, placementId: null, error: 'Add at least one part, one per line' }
+  let seriesId = series.find(s => s.name.trim().toLowerCase() === d.kind.toLowerCase())?.id || null
+  if (!seriesId) {
+    const strand: Strand = d.kind === 'Novel study' || d.kind === 'Reading' ? 'reading' : (d.kind.toLowerCase() as Strand)
+    const s = await saveSeries(null, { name: d.kind, publisher: '', strand, color: d.kind === 'Novel study' ? 'plum' : 'slate', kind: 'sequence' })
+    if (s.error || !s.id) return { bookId: null, placementId: null, error: s.error || 'Could not add the series' }
+    seriesId = s.id
+  }
+  const b = await saveBook(null, { series_id: seriesId, level_number: '', title, status: 'confirmed', drive_folder_url: '', notes: '', created_by: teacherId }, title)
+  if (b.error || !b.id) return { bookId: null, placementId: null, error: b.error || 'Could not add the book' }
+  const rows = parts.map((t, i) => ({ book_id: b.id, sort_order: i + 1, title: t, default_weeks: 1, source: 'teacher' }))
+  const { error: ue } = await supabase.from('curriculum_units').insert(rows)
+  if (ue) return { bookId: b.id, placementId: null, error: ue.message }
+  const p = await assignBook({ book_id: b.id, ...at, term: d.term }, teacherId, title)
+  if (p.error) return { bookId: b.id, placementId: p.id, error: p.error }
+  logActivity('created', `Added ${title} to ${at.english_class} G${at.grade}`, { path: PATH })
+  return { bookId: b.id, placementId: p.id, error: null }
 }
 
 /** The day a book should be finished by, or none. */
