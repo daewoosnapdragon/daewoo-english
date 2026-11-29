@@ -44,11 +44,12 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
 
   // Focus the dialog on open so Enter/Space does not re-press the + Place button behind it.
   useEffect(() => { dialogRef.current?.focus() }, [])
-  // Esc, the backdrop, the X and Cancel all come here: with picks made, ask before throwing them away.
+  // Esc, the backdrop, the X and Cancel all come here: with picks made, ask before throwing them away. Nothing closes while Place is saving.
   const picksRef = useRef(picks)
   picksRef.current = picks
   const asking = useRef(false)
   const requestClose = async () => {
+    if (saving) return
     const n = picksRef.current.length
     if (!n) { onClose(); return }
     if (asking.current) return

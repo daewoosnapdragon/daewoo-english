@@ -48,22 +48,22 @@ export default function UnitPanel({ p, pl, rows, from, to, canEdit, ko, onClose,
   const done = new Set(p.done.filter(d => d.placement_id === pl.id).map(d => d.unit_id))
   if (!first) return null
 
-  // Undo after a saving change: the book's rows as saved (never as drawn) before it, put back by the toast's Undo.
-  const snap = () => ({ rows: masterRows(p.pacing, pl.id).map(r => ({ ...r })), placementIds: [pl.id] })
-  const undo = (before: ReturnType<typeof snap>, message: string, what: string) => offerPacingUndo({ message, snap: before, label: `${what} · ${label}`, ko, showToast, reload: p.reload })
+  // Undo after a saving change: the book's rows as saved (never as drawn) before it, and the rows it wrote (taken off or changed); the toast's Undo puts only those back.
+  const snap = (touched: { deleted?: string[]; patched?: string[] }) => ({ rows: masterRows(p.pacing, pl.id).map(r => ({ ...r })), placementIds: [pl.id], ...touched })
+  const undo = (before: ReturnType<typeof snap>, message: string, what: string) => offerPacingUndo({ message, snap: before, label: `${what} · ${label}`, ko, showToast, reload: p.reload, busy: setBusy })
   /** `done`: the toast's words once it is off the plan. `ask`: a confirm first (the whole module). */
   const drop = async (ids: string[], what: string, done: string, ask?: { title: string; message: string }) => {
     if (busy) return
     if (ask && !(await confirmDialog({ ...ask, confirmLabel: ko ? '계획에서 빼기' : 'Take off the plan', cancelLabel: ko ? '취소' : 'Cancel' }))) return
     setBusy(true)
-    const before = snap()
+    const before = snap({ deleted: ids })
     if (!fail(await dropPacingMany(ids, `${what} · ${label}`))) { await p.reload(); onClose(); undo(before, done, what) }
     setBusy(false)
   }
   const review = async (wk: number) => {
     if (busy) return
     setBusy(true)
-    const before = snap()
+    const before = snap({ patched: [last.id] })
     if (!fail(await setReviewWeeks([{ id: last.id, review_weeks: wk }], label))) { await p.reload(); undo(before, ko ? `${bookLabel}: 복습 주를 저장했습니다` : `${bookLabel}: review weeks saved`, 'review weeks') }
     setBusy(false)
   }

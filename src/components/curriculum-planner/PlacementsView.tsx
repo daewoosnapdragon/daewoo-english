@@ -14,7 +14,7 @@ import { Check, Copy, Loader2, Plus, Trash2 } from 'lucide-react'
 import BookLadderModal from './BookLadderModal'
 import { needsUpdate, partNeedsUpdate } from '@/lib/dbUpdate'
 import { canSeeAdminJobs } from '@/lib/adminAuth'
-import { approvalState, approveClass, approveClasses, classSnapshot, classesToApprove, fetchApprovals, snapshotDiff, unapproveClass, type ClassApproval } from '@/lib/classApproval'
+import { approvalState, approveClass, approveClasses, cappedLines, classSnapshot, fetchApprovals, snapshotDiff, splitToApprove, unapproveClass, type ClassApproval } from '@/lib/classApproval'
 import { classFlags, conflictText, findConflicts, flagLines } from '@/lib/classConflicts'
 
 // ─── Books by class: every class's books at a glance (everyone edits) ────────────────
@@ -68,18 +68,20 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
 
   // Approvals for the year shown. Hooks stay above the early returns. Buttons and the approval line show only
   // once status is 'ok' for this year; a refetch keeps the old data until its reply; a year change clears it.
-  type ApprovalsState = { year: string; status: 'loading' | 'ok' | 'error' | 'missing'; data: ClassApproval[] }
-  const [approvals, setApprovals] = useState<ApprovalsState>({ year: theYear, status: 'loading', data: [] })
+  // `tick`: which fetch the data came from, so Approve the year waits for the fetch after an approval (never pressed twice on old data).
+  type ApprovalsState = { year: string; status: 'loading' | 'ok' | 'error' | 'missing'; data: ClassApproval[]; tick: number }
+  const [approvals, setApprovals] = useState<ApprovalsState>({ year: theYear, status: 'loading', data: [], tick: 0 })
   const [approvalsTick, setApprovalsTick] = useState(0)
   const [approving, setApproving] = useState<string | null>(null) // a class
   const canApprove = canSeeAdminJobs(currentTeacher)
   const snapshotNow = useRef<(cls: string) => ReturnType<typeof classSnapshot>>(() => [])
   useEffect(() => {
     let live = true
-    setApprovals(a => a.year === theYear ? a : { year: theYear, status: 'loading', data: [] })
+    const tick = approvalsTick
+    setApprovals(a => a.year === theYear ? a : { year: theYear, status: 'loading', data: [], tick: -1 })
     fetchApprovals(theYear).then(r => {
       if (!live) return
-      setApprovals({ year: theYear, status: r.missing ? 'missing' : r.error ? 'error' : 'ok', data: r.data })
+      setApprovals({ year: theYear, status: r.missing ? 'missing' : r.error ? 'error' : 'ok', data: r.data, tick })
     })
     return () => { live = false }
   }, [theYear, approvalsTick])
@@ -96,6 +98,8 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
   })
   const bookNameOf = (id: string) => { const b = p.books.find(x => x.id === id); return b ? bookName(b, seriesOf(b)) : '?' }
   const approvalsLoaded = approvals.year === theYear && approvals.status === 'ok'
+  // The approvals shown are the reply to the latest fetch (not the one from before an approval just saved).
+  const approvalsFresh = approvals.tick === approvalsTick
   const approvalsMissing = approvals.year === theYear && approvals.status === 'missing'
   const approvalsFailed = approvals.year === theYear && approvals.status === 'error'
   // Read at click time, after any dialog, so a change made while it was open is what gets saved.
@@ -117,22 +121,35 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
       setApprovalsTick(t => t + 1)
     } finally { setApproving(null) }
   }
-  // Every class that has books and isn't approved (or changed since), in class order.
-  const yearTodo = approvalsLoaded ? classesToApprove(PLACED_ENGLISH_CLASSES, theYear, approvals.data, cls => classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)) : []
+  // Every class that has books and isn't approved, or has changed since it was approved, in class order.
+  const year2do = approvalsLoaded ? splitToApprove(PLACED_ENGLISH_CLASSES, theYear, approvals.data, cls => classSnapshot(cls, theYear, p.placements, modulesOf, bookNameOf)) : { none: [], changed: [], all: [] }
+  const yearTodo = year2do.all
+  const nChanged = year2do.changed.length
+  const classWord = (n: number) => n === 1 ? 'class' : 'classes'
   const approveYear = async () => {
-    if (!currentTeacher || approving || !yearTodo.length) return
+    if (!currentTeacher || approving || !approvalsFresh || !yearTodo.length) return
     setApproving('*')
     try {
-      const todo = yearTodo
-      const withFlags = todo.map(cls => ({ cls, fl: flagsOf(cls) }))
-      const clean = withFlags.filter(x => !x.fl.length).map(x => x.cls)
-      const lines: string[] = [ko ? `아직 승인되지 않은 ${todo.length}개 반을 승인합니다. 나중에 한 반을 바꾸면 그 반의 승인만 풀립니다.` : `This approves the ${todo.length} ${todo.length === 1 ? 'class' : 'classes'} not approved yet. Changing one class later undoes only that class.`]
+      const todo = yearTodo, none = year2do.none, changed = year2do.changed
+      const savedOf = (cls: string) => approvals.data.find(a => a.english_class === cls && a.academic_year === theYear)
+      const clean = none.filter(cls => !flagsOf(cls).length)
+      const parts = [
+        none.length ? (ko ? `아직 승인되지 않은 ${none.length}개 반` : `${none.length} ${classWord(none.length)} not approved yet`) : '',
+        changed.length ? (ko ? `승인 뒤 바뀐 ${changed.length}개 반` : `${changed.length} ${classWord(changed.length)} changed since approved`) : '',
+      ].filter(Boolean)
+      const lines: string[] = [ko ? `${parts.join(', ')}을 승인합니다. 나중에 한 반을 바꾸면 그 반의 승인만 풀립니다.` : `This approves ${parts.join(' and ')}. Changing one class later undoes only that class.`]
       if (clean.length) lines.push('', ko ? `표시 없음: ${clean.join(', ')}` : `No flags: ${clean.join(', ')}`)
-      for (const x of withFlags) if (x.fl.length) lines.push('', `${x.cls}:`, ...flagLines(x.fl, ko))
-      if (!await confirmDialog({ title: ko ? `${theYear} 학년도를 한 번에 승인할까요?` : `Approve the ${theYear} year?`, message: lines.join('\n'), confirmLabel: ko ? `${todo.length}개 반 승인` : `Approve ${todo.length} ${todo.length === 1 ? 'class' : 'classes'}` })) return
+      for (const cls of todo) {
+        const fl = flagsOf(cls), saved = savedOf(cls)
+        if (changed.includes(cls) && saved) {
+          lines.push('', `${cls}:`, ko ? '승인 뒤 바뀐 점:' : 'Changed since approved:', ...cappedLines(snapshotDiff(saved.snapshot, snapshotNow.current(cls), ko), ko))
+          if (fl.length) lines.push(ko ? '표시:' : 'Flags:', ...flagLines(fl, ko))
+        } else if (fl.length) lines.push('', `${cls}:`, ...flagLines(fl, ko))
+      }
+      if (!await confirmDialog({ title: ko ? `${theYear} 학년도를 한 번에 승인할까요?` : `Approve the ${theYear} year?`, message: lines.join('\n'), confirmLabel: ko ? `${todo.length}개 반 승인` : `Approve ${todo.length} ${classWord(todo.length)}` })) return
       const r = await approveClasses(todo, theYear, cls => snapshotNow.current(cls), { id: currentTeacher.id, name: currentTeacher.name })
       setApprovalsTick(t => t + 1)
-      if (!r.failed.length) showToast(ko ? `${r.approved.length}개 반 승인됨` : `${r.approved.length} ${r.approved.length === 1 ? 'class' : 'classes'} approved`)
+      if (!r.failed.length) showToast(ko ? `${r.approved.length}개 반 승인됨` : `${r.approved.length} ${classWord(r.approved.length)} approved`)
       else showToast(ko
         ? `${r.approved.length}개 반 승인됨. 승인되지 않음: ${r.failed.map(f => `${f.cls} (${f.error})`).join(', ')}. 다시 시도해 주세요.`
         : `${r.approved.length} approved. Not approved: ${r.failed.map(f => `${f.cls} (${f.error})`).join(', ')}. Try those again.`, { tone: 'error' })
@@ -176,9 +193,9 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
           <span className="ml-auto flex items-center gap-2.5 pb-0.5">
             {yearTodo.length > 0 ? (
               <>
-                <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{ko ? `승인 안 된 반 ${yearTodo.length}개` : `${yearTodo.length} ${yearTodo.length === 1 ? 'class' : 'classes'} not approved yet`}</span>
-                <button onClick={approveYear} disabled={!!approving} className={btnP}>
-                  {approving === '*' ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
+                <span className="text-[length:calc(12px*var(--ts))] text-ink-3">{ko ? `승인할 반 ${yearTodo.length}개${nChanged ? ` (바뀐 반 ${nChanged}개)` : ''}` : `${yearTodo.length} to approve${nChanged ? ` (${nChanged} changed)` : ''}`}</span>
+                <button onClick={approveYear} disabled={!!approving || !approvalsFresh} className={btnP}>
+                  {approving === '*' || !approvalsFresh ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
                   {ko ? '한 해 전체 승인' : 'Approve the year'}
                 </button>
               </>

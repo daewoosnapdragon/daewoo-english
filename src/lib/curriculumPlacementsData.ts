@@ -5,7 +5,7 @@ import { logActivity } from '@/lib/activity'
 import { insertInBookOrder, parseParts } from '@/lib/classPlan'
 import { saveBook, saveSeries, saveUnit, saveObjective } from '@/lib/curriculumData'
 import { norm } from '@/lib/planLinks'
-import { pacingRestorePlan, restoreIsEmpty, type PacingRowLike, type PacingSnapshot } from '@/lib/pacingUndo'
+import { pacingRestorePlan, restoreIsEmpty, snapshotTouches, type PacingRowLike, type PacingSnapshot } from '@/lib/pacingUndo'
 import type { CurriculumBook, CurriculumSeries, CurriculumUnit, Strand } from '@/lib/curriculumCore'
 import { type CurriculumPacing, type CurriculumPlacement, type SemesterLike, type Term, type UnitDone } from '@/lib/curriculumPacing'
 
@@ -130,10 +130,10 @@ export async function dropPacingMany(ids: string[], label: string): Promise<stri
   return msg(error)
 }
 
-/** Puts a unit (back) into the pacing at the end. */
-export async function addPacing(placementId: string, unit: CurriculumUnit, after: number, label: string): Promise<string | null> {
+/** Puts a unit (back) into the pacing at the end. `path`: the page it was done from, for the activity log. */
+export async function addPacing(placementId: string, unit: CurriculumUnit, after: number, label: string, path = PATH): Promise<string | null> {
   const { error } = await supabase.from('curriculum_pacing').insert({ placement_id: placementId, unit_id: unit.id, sort_order: after + 1, weeks: unit.default_weeks || 2, owner: 'master' })
-  if (!error) logActivity('edited', `Pacing: added ${label}`, { path: PATH })
+  if (!error) logActivity('edited', `Pacing: added ${label}`, { path })
   return msg(error)
 }
 
@@ -148,28 +148,34 @@ export async function addPacingMany(placementId: string, units: CurriculumUnit[]
   return msg(error)
 }
 
-/** Puts units into a class's plan at their place in the book's order; rows already there keep their weeks and are renumbered if they moved. */
-export async function placeUnits(placementId: string, adding: CurriculumUnit[], existing: CurriculumPacing[], bookUnits: CurriculumUnit[], label: string): Promise<string | null> {
+/**
+ * Puts units into a class's plan at their place in the book's order; rows already there keep their weeks and are renumbered if they moved.
+ * Returns the rows it added and the rows it renumbered (for Undo), also when it stops part-way.
+ */
+export async function placeUnits(placementId: string, adding: CurriculumUnit[], existing: CurriculumPacing[], bookUnits: CurriculumUnit[], label: string): Promise<{ error: string | null; inserted: string[]; moved: string[] }> {
   const order = insertInBookOrder(existing.map(r => ({ id: r.id, unit_id: r.unit_id, sort_order: r.sort_order })), adding, bookUnits)
   const weeksOf = new Map(adding.map(u => [u.id, u.default_weeks || 2]))
   const fresh = order.filter(r => !r.id).map(r => ({ placement_id: placementId, unit_id: r.unit_id, sort_order: r.sort_order, weeks: weeksOf.get(r.unit_id) || 2, owner: 'master' }))
-  if (!fresh.length) return null
+  if (!fresh.length) return { error: null, inserted: [], moved: [] }
   const { data, error } = await supabase.from('curriculum_pacing').insert(fresh).select('id, unit_id')
-  if (error) return error.message
-  const newId = new Map(((data || []) as { id: string; unit_id: string }[]).map(r => [r.unit_id, r.id]))
+  if (error) return { error: error.message, inserted: [], moved: [] }
+  const added = (data || []) as { id: string; unit_id: string }[]
+  const inserted = added.map(r => r.id)
+  const newId = new Map(added.map(r => [r.unit_id, r.id]))
   const moved = order.filter(r => r.id && existing.find(e => e.id === r.id)?.sort_order !== r.sort_order) as { id: string; unit_id: string; sort_order: number }[]
+  const movedIds = moved.map(r => r.id)
   if (moved.length) {
     const ids = order.map(r => r.id || newId.get(r.unit_id)).filter((x): x is string => !!x)
     const rpc = await tryRpc('curriculum_set_order', { p_table: 'curriculum_pacing', p_ids: ids })
     if (rpc.missing) {
       for (const r of moved) {
         const { error: e } = await supabase.from('curriculum_pacing').update({ sort_order: r.sort_order }).eq('id', r.id)
-        if (e) return e.message
+        if (e) return { error: e.message, inserted, moved: movedIds }
       }
-    } else if (rpc.error) return rpc.error
+    } else if (rpc.error) return { error: rpc.error, inserted, moved: movedIds }
   }
   logActivity('edited', `Pacing: added ${fresh.length} to ${label}`, { path: PATH })
-  return null
+  return { error: null, inserted, moved: movedIds }
 }
 
 /** Gives a class a book with no units yet; the units are placed one by one afterwards. */
@@ -180,7 +186,7 @@ export async function assignBook(d: PlacementDraft, teacherId: string, label: st
 export interface OwnBookDraft { title: string; kind: 'Novel study' | 'Reading' | 'Grammar' | 'Phonics' | 'Speaking' | 'Writing' | 'Other'; term: Term; parts: string }
 
 /** A teacher's own book (a novel, a workbook): its series is the kind, its units are the parts, and it is assigned to the class. */
-export async function addOwnBook(d: OwnBookDraft, at: { english_class: string; grade: number; academic_year: string }, teacherId: string, series: CurriculumSeries[]): Promise<{ bookId: string | null; placementId: string | null; error: string | null }> {
+export async function addOwnBook(d: OwnBookDraft, at: { english_class: string; grade: number; academic_year: string }, teacherId: string, series: CurriculumSeries[], path = PATH): Promise<{ bookId: string | null; placementId: string | null; error: string | null }> {
   const title = d.title.trim()
   if (!title) return { bookId: null, placementId: null, error: 'Give the book a title' }
   const parts = parseParts(d.parts)
@@ -201,7 +207,7 @@ export async function addOwnBook(d: OwnBookDraft, at: { english_class: string; g
   if (ue) return undo(ue.message)
   const p = await assignBook({ book_id: b.id, ...at, term: d.term }, teacherId, title)
   if (p.error) return undo(p.error)
-  logActivity('created', `Added ${title} to ${at.english_class} G${at.grade}`, { path: PATH })
+  logActivity('created', `Added ${title} to ${at.english_class} G${at.grade}`, { path })
   return { bookId: b.id, placementId: p.id, error: null }
 }
 
@@ -228,12 +234,12 @@ export async function patchMasterRows(patches: { id: string; weeks: number }[], 
 }
 
 /**
- * Undo on the Class plans: puts a snapshot of books' plan rows back (see pacingUndo.ts). The rows are read fresh, then the
- * change's own added rows come off, rows taken off go back in with their old id, order, weeks and review, and changed rows
- * get their old weeks, review and order.
+ * Undo on the Class plans: puts back only the rows a change wrote (see pacingUndo.ts). The rows are read fresh, then the
+ * rows it added come off, rows it took off go back in with their old id, order, weeks and review, and rows it changed get
+ * their old weeks, review and order. Rows it did not write keep what the database has now.
  */
 export async function restorePacing(snap: PacingSnapshot, label: string): Promise<string | null> {
-  if (!snap.placementIds.length) return null
+  if (!snap.placementIds.length || !snapshotTouches(snap)) return null
   const read = (cols: string) => supabase.from('curriculum_pacing').select(cols).in('placement_id', snap.placementIds).eq('owner', 'master')
   let r = await read(`${PACING_COLS}, review_weeks`)
   const hasReview = !missingReview(r.error?.message)
@@ -261,16 +267,17 @@ export async function restorePacing(snap: PacingSnapshot, label: string): Promis
 
 /**
  * The Undo toast after a saving change on the Class plans: `message` with an Undo that puts the snapshot back, then reloads.
- * One level: a later toast replaces this one, and its own snapshot is the rows after this change.
+ * One level: a later toast replaces this one, and its own snapshot is the rows after this change. `tone: 'error'` for a
+ * change that stopped part-way (Undo puts back what it did). `busy` is on while Undo writes, so the page's buttons wait.
  */
 export function offerPacingUndo(o: {
   message: string; snap: PacingSnapshot; label: string; ko: boolean
   showToast: (message: string, opts?: { tone?: 'error' | 'info'; action?: { label: string; onClick: () => void } }) => void
-  reload: () => Promise<void>; busy?: (on: boolean) => void
+  reload: () => Promise<void>; busy?: (on: boolean) => void; tone?: 'error' | 'info'
 }) {
   let used = false
   o.showToast(o.message, {
-    tone: 'info',
+    tone: o.tone || 'info',
     action: {
       label: o.ko ? '되돌리기' : 'Undo',
       onClick: async () => {
@@ -322,6 +329,8 @@ export async function addOwnUnit(
   at: { english_class: string; grade: number; academic_year: string; monthFirst: string },
   teacherId: string,
   planner: { placements: CurriculumPlacement[]; books: CurriculumBook[]; series: CurriculumSeries[]; pacing: CurriculumPacing[]; units: CurriculumUnit[]; semesters: SemesterLike[] },
+  /** The page it was called from, for the activity log: Lesson Plans by default, Class plans passes '/curriculum'. */
+  path = '/lesson-plans',
 ): Promise<{ unitId: string | null; placementId: string | null; error: string | null }> {
   const name = d.name.split(/\r?\n/)[0].trim()
   if (!name) return { unitId: null, placementId: null, error: 'Give the unit a name' }
@@ -334,7 +343,7 @@ export async function addOwnUnit(
   if (!mine) {
     // The whole year, so the teacher's units follow the class into either half.
     const term: Term = 'year'
-    const r = await addOwnBook({ title: MY_UNITS, kind: 'Other', term, parts: name }, { english_class: at.english_class, grade: at.grade, academic_year: at.academic_year }, teacherId, planner.series)
+    const r = await addOwnBook({ title: MY_UNITS, kind: 'Other', term, parts: name }, { english_class: at.english_class, grade: at.grade, academic_year: at.academic_year }, teacherId, planner.series, path)
     if (r.error || !r.bookId || !r.placementId) return { unitId: null, placementId: null, error: r.error || 'Could not add the book' }
     placementId = r.placementId
     const { data, error } = await supabase.from('curriculum_units').select('*').eq('book_id', r.bookId).eq('title', name).limit(1)
@@ -343,7 +352,7 @@ export async function addOwnUnit(
     const { error: ue } = await supabase.from('curriculum_units').update({ default_weeks: weeks }).eq('id', row.id)
     if (ue) return { unitId: row.id, placementId, error: ue.message }
     unit = { ...row, default_weeks: weeks }
-    const pe = await addPacing(placementId, unit, 0, label)
+    const pe = await addPacing(placementId, unit, 0, label, path)
     if (pe) return { unitId: unit.id, placementId, error: pe }
   } else {
     placementId = mine.id
@@ -352,9 +361,9 @@ export async function addOwnUnit(
     const s = await saveUnit(null, mine.book_id, { title: name, summary: '', default_weeks: weeks, skill_tags: [], ccss_codes: [], drive_folder_url: '' }, { after: maxUnit, label, strand: 'other', known: [] })
     if (s.error || !s.id) return { unitId: null, placementId, error: s.error || 'Could not add the unit' }
     unit = { id: s.id, book_id: mine.book_id, sort_order: maxUnit + 1, title: name, default_weeks: weeks } as CurriculumUnit
-    const pe = await addPacing(placementId, unit, lastRow, label)
+    const pe = await addPacing(placementId, unit, lastRow, label, path)
     if (pe) return { unitId: unit.id, placementId, error: pe }
-    logActivity('created', `Added own unit ${name} to ${at.english_class} G${at.grade}`, { path: '/lesson-plans' })
+    logActivity('created', `Added own unit ${name} to ${at.english_class} G${at.grade}`, { path })
   }
   const lines = d.lines.map(l => l.trim()).filter(Boolean)
   for (let i = 0; i < lines.length; i++) {

@@ -237,15 +237,15 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     return () => ro.disconnect()
   })
   const fontPx = 11 * (typeof document !== 'undefined' ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ts')) || 1) : 1)
-  /** Undo after a saving change: the toast puts the book's rows back as they were before it (one level). */
-  const snapOf = (plId: string) => ({ rows: masterRows(p.pacing, plId).map(r => ({ ...r })), placementIds: [plId] })
+  /** Undo after a saving change: the toast puts the rows it changed (`patched`) back as they were before it (one level); other rows keep what they have then. */
+  const snapOf = (plId: string, patched: string[]) => ({ rows: masterRows(p.pacing, plId).map(r => ({ ...r })), placementIds: [plId], patched })
   const undoToast = (snap: ReturnType<typeof snapOf>, message: string, label: string) => offerPacingUndo({ message, snap, label, ko, showToast, reload: p.reload, busy: setSaving })
   /** The toasts' words, the same as the unit panel's: "Into Reading 2: plan saved", "Into Reading 2: review weeks saved". */
   const savedMsg = (name: string) => ko ? `${name}: 계획을 저장했습니다` : `${name}: plan saved`
   const reviewMsg = (name: string) => ko ? `${name}: 복습 주를 저장했습니다` : `${name}: review weeks saved`
   const setReview = async (patches: { id: string; review_weeks: number }[], what: string, pl?: CurriculumPlacement) => {
     setRvPop(null); setSaving(true)
-    const snap = pl ? snapOf(pl.id) : null
+    const snap = pl ? snapOf(pl.id, patches.map(x => x.id)) : null
     if (!fail(await setReviewWeeks(patches, what))) { await p.reload(); if (snap && pl) undoToast(snap, reviewMsg(labelOf(pl)), `review weeks in ${what}`) }
     setSaving(false)
   }
@@ -269,7 +269,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     const patches = changedWeeks(rowsOf(pl.id), next)
     if (!patches.length) { if (draftRef.current?.id === pl.id) setDraft(null); return }
     setSaving(true)
-    const snap = snapOf(pl.id), label = `${labelOf(pl)} · ${pl.english_class} G${pl.grade} ${what}`
+    const snap = snapOf(pl.id, patches.map(x => x.id)), label = `${labelOf(pl)} · ${pl.english_class} G${pl.grade} ${what}`
     const err = await patchMasterRows(patches, label)
     if (!fail(err)) { await p.reload(); undoToast(snap, savedMsg(labelOf(pl)), label) }
     if (draftRef.current?.id === pl.id) setDraft(null)
@@ -323,6 +323,17 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const slid = useRef(false)
   // The drag is held against the term-end stop: the readout says where it stopped.
   const [held, setHeld] = useState(false)
+  // ←/→ on a book's end held at the term-end stop: the same sentence, by the grip and read out (polite), so the Undo toast stays.
+  const [keyStop, setKeyStop] = useState<{ x: number; y: number; text: string } | null>(null)
+  const keyStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const showKeyStop = (el: HTMLElement, text: string) => {
+    const r = el.getBoundingClientRect()
+    setKeyStop({ x: r.right, y: r.top, text })
+    if (keyStopTimer.current) clearTimeout(keyStopTimer.current)
+    keyStopTimer.current = setTimeout(() => setKeyStop(null), 4000)
+  }
+  const hideKeyStop = () => { if (keyStopTimer.current) clearTimeout(keyStopTimer.current); setKeyStop(null) }
+  useEffect(() => () => { if (keyStopTimer.current) clearTimeout(keyStopTimer.current) }, [])
 
   useEffect(() => {
     if (!drag) return
@@ -630,9 +641,11 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                     const next = stretchFrom(w, lo, e.key === 'ArrowRight' ? Math.floor(now + 1e-9) + 1 : Math.max(0, Math.ceil(now - 1e-9) - 1), anthology)
                     // The end of the term is a hard stop.
                     const st = stopFor(pl)
-                    if (sumOf(next) - sumOf(w) > Math.max(0, st.room) + 1e-9) { showToast(stoppedText(st.by)); return }
+                    if (sumOf(next) - sumOf(w) > Math.max(0, st.room) + 1e-9) { showKeyStop(e.currentTarget, stoppedText(st.by)); return }
+                    hideKeyStop()
                     void save(pl, toSave(pl, next), 'stretched on the class plan')
                   }}
+                  onBlur={hideKeyStop}
                   className="absolute top-[10px] w-[14px] -ml-[7px] cursor-ew-resize z-[5] flex items-center justify-center touch-none rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent" style={{ left: pos(endCol), height: barH + 10 }}>
                   <span className="w-[6px] rounded-sm" style={{ height: barH, background: tone.text, boxShadow: '0 0 0 2px rgb(var(--white))' }} />
                 </button>
@@ -865,6 +878,15 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
           ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 한 해 보기에서 파닉스 단원군 끝 선을 끌면 그 단원군 전체가 고르게 늘거나 줄어듭니다(단원이 반 주가 될 수 있음). 단원을 끌면 그 단원만 옮겨집니다. 단원을 누르면 자세한 내용과 복습 주를 볼 수 있습니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. In Year view, the line after a phonics section stretches the whole section evenly (its units may become half weeks). Drag a unit to move just that unit. Click a unit to see its details and add a review week after it; click a review block to change it or take it off.')
           : (ko ? ' 이 반의 담임 선생님과 관리자만 바꿀 수 있습니다.' : ' Only this class’s teacher, admin and head teachers change this plan.')}
       </p>
+
+      {/* ←/→ held at the term end: read out politely; shown by the grip like the drag readout */}
+      <p className="sr-only" role="status" aria-live="polite">{keyStop?.text || ''}</p>
+      {keyStop && (
+        <div aria-hidden className="fixed z-[90] pointer-events-none rounded bg-ink text-paper px-3 py-2 text-[length:calc(12px*var(--ts))] leading-snug shadow-lg max-w-[320px]"
+          style={{ left: Math.min(keyStop.x + 8, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 330), top: Math.max(8, keyStop.y - 40) }}>
+          <b className="text-warn-soft">{keyStop.text}</b>
+        </div>
+      )}
 
       {/* Live readout while dragging */}
       {tip && draft && (() => {

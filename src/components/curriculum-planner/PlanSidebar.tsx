@@ -33,6 +33,17 @@ const field = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:cal
 // Primary: the accent, as on Books by class, the ladder and Lesson Plans. Secondary: bordered.
 const btnP = 'h-8 px-2.5 rounded bg-accent text-white font-semibold hover:bg-accent-hover text-[length:calc(12.5px*var(--ts))] disabled:opacity-50 inline-flex items-center justify-center gap-1.5'
 const btnS = 'h-8 px-2.5 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink inline-flex items-center gap-1'
+// addOwnUnit's and addOwnBook's own English messages, in Korean; anything else (a database message) is shown as it came.
+const KO_ERR: Record<string, string> = {
+  'Give the unit a name': '단원 이름을 적어 주세요',
+  'Could not add the unit': '단원을 추가하지 못했습니다',
+  'Could not add the book': '교재를 추가하지 못했습니다',
+  'Could not find the new unit': '새 단원을 찾지 못했습니다',
+  'Could not add the series': '시리즈를 추가하지 못했습니다',
+  'Give the book a title': '교재 제목을 적어 주세요',
+  'Add at least one part, one per line': '한 줄에 하나씩, 부분을 하나 이상 적어 주세요',
+}
+const inKo = (e: string | null, ko: boolean) => (e && ko && KO_ERR[e]) || e
 
 /** `anchors`: where the class is in each book (by placement id), so the module it is in starts open. */
 interface Props { p: Planner; cls: string; year: string; grade: number; onGrade: (g: number) => void; canEdit: boolean; ko: boolean; me: string; fail: (e: string | null) => boolean; anchors?: Map<string, { unitId: string }> }
@@ -75,36 +86,49 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   const offCount = pls.reduce((n, pl) => n + masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).length, 0)
 
   // Takes the unticked units off first, then adds the ticked ones in book order; the toast after it has Undo.
+  // Undo puts back only the rows this Save wrote: the rows it took off, the rows it renumbered and the rows it added.
+  // A Save that stops part-way still offers Undo for what it did.
   const save = async () => {
     if (busy || (!count && !offCount)) return
     setBusy(true)
-    // As they were: every row of this grade's books, and the units this Save adds (Undo takes only those off again).
-    const snap = { rows: p.pacing.filter(r => pls.some(pl => pl.id === r.placement_id)).map(r => ({ ...r })), placementIds: pls.map(pl => pl.id),
-      addedUnitIds: pls.flatMap(pl => { const have = placedBy(pl.id); return unitsOf(pl.book_id).filter(u => ticked.has(u.id) && !have.has(u.id)).map(u => u.id) }) }
     const nAdd = count, nOff = offCount
+    const offOf = (plId: string) => masterRows(p.pacing, plId).filter(r => untick.has(r.unit_id)).map(r => r.id)
+    const addOf = (pl: typeof pls[number]) => { const have = placedBy(pl.id); return unitsOf(pl.book_id).filter(u => ticked.has(u.id) && !have.has(u.id)) }
+    // As they were: the rows of the books this Save changes, nothing else.
+    const changing = pls.filter(pl => offOf(pl.id).length || addOf(pl).length)
+    const ids = new Set(changing.map(pl => pl.id))
+    const snap = { rows: p.pacing.filter(r => ids.has(r.placement_id)).map(r => ({ ...r })), placementIds: changing.map(pl => pl.id),
+      deleted: [] as string[], patched: [] as string[], inserted: [] as string[] }
+    const label = `the sidebar's Save · ${cls} G${grade}`
+    const nameOf = (pl: typeof pls[number]) => { const b = p.books.find(x => x.id === pl.book_id); return `${b ? shownBookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}` }
+    // Stopped part-way: the error, with Undo for whatever was written before it (when anything was).
+    const stopped = async (err: string) => {
+      await p.reload()
+      if (!snap.deleted.length && !snap.patched.length && !snap.inserted.length) { fail(err); return }
+      offerPacingUndo({ message: ko ? `일부만 저장했습니다: ${err}` : `Only part of it was saved: ${err}`, snap, label, ko, showToast, reload: p.reload, busy: setBusy, tone: 'error' })
+    }
     try {
-      for (const pl of pls) {
-        const off = masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).map(r => r.id)
+      for (const pl of changing) {
+        const off = offOf(pl.id)
         if (!off.length) continue
-        const b = p.books.find(x => x.id === pl.book_id)
-        const label = `${b ? shownBookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
-        if (fail(await dropPacingMany(off, label))) { await p.reload(); return }
+        const err = await dropPacingMany(off, nameOf(pl))
+        if (err) { await stopped(err); return }
+        snap.deleted.push(...off)
       }
-      const fresh = offCount ? p.pacing.filter(r => !untick.has(r.unit_id) || !pls.some(pl => pl.id === r.placement_id)) : p.pacing
-      for (const pl of pls) {
-        const bookUnits = unitsOf(pl.book_id), have = placedBy(pl.id)
-        const toPlace = bookUnits.filter(u => ticked.has(u.id) && !have.has(u.id))
+      const fresh = offCount ? p.pacing.filter(r => !untick.has(r.unit_id) || !ids.has(r.placement_id)) : p.pacing
+      for (const pl of changing) {
+        const toPlace = addOf(pl)
         if (!toPlace.length) continue
-        const b = p.books.find(x => x.id === pl.book_id)
-        const label = `${b ? shownBookName(b, p.series.find(s => s.id === b.series_id)) : '?'} · ${cls} G${grade}`
-        if (fail(await placeUnits(pl.id, toPlace, masterRows(fresh, pl.id), bookUnits, label))) { await p.reload(); return }
+        const r = await placeUnits(pl.id, toPlace, masterRows(fresh, pl.id), unitsOf(pl.book_id), nameOf(pl))
+        snap.inserted.push(...r.inserted); snap.patched.push(...r.moved)
+        if (r.error) { await stopped(r.error); return }
       }
       await p.reload()
       setTicked(new Set()); setUntick(new Set())
       offerPacingUndo({
         message: ko ? [nAdd ? `${nAdd}개 단원을 계획에 추가했습니다` : '', nOff ? `${nOff}개를 계획에서 뺐습니다` : ''].filter(Boolean).join(' · ')
           : [nAdd ? `Added ${nAdd} ${nAdd === 1 ? 'unit' : 'units'} to the plan` : '', nOff ? `${nAdd ? 'took' : 'Took'} ${nOff} off the plan` : ''].filter(Boolean).join(' · '),
-        snap, label: `the sidebar's Save · ${cls} G${grade}`, ko, showToast, reload: p.reload,
+        snap, label, ko, showToast, reload: p.reload, busy: setBusy,
       })
     } finally { setBusy(false) }
   }
@@ -115,7 +139,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     setBusy(true)
     try {
       const r = await addOwnBook(draft, { english_class: tgt.cls, grade: tgt.grade, academic_year: tgt.year }, me, p.series)
-      if (fail(r.error)) return
+      if (fail(inKo(r.error, ko))) return
       await p.reload()
       setDraft({ title: '', kind: draft.kind, term: draft.term, parts: '' })
       setAdding(null); setTarget(null)
@@ -129,8 +153,8 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     if (!me) return ko ? '로그인한 뒤 단원을 추가하세요' : 'Sign in to add a unit'
     const tgt = target, t = new Date()
     const r = await addOwnUnit(d, { english_class: tgt.cls, grade: tgt.grade, academic_year: tgt.year, monthFirst: `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-01` }, me,
-      { placements: p.placements, books: p.books, series: p.series, pacing: p.pacing, units: p.units, semesters })
-    if (r.error) return r.error
+      { placements: p.placements, books: p.books, series: p.series, pacing: p.pacing, units: p.units, semesters }, '/curriculum')
+    if (r.error) return inKo(r.error, ko)
     // Waits for the reload so a second unit finds the My units book rather than making another.
     await p.reload()
     if (r.placementId) setClosed(s => { const n = new Set(s); n.delete(r.placementId!); return n })

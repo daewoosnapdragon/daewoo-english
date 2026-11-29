@@ -102,15 +102,33 @@ export function approvalState(saved: ClassApproval | undefined, now: SnapshotIte
   return snapshotDiff(saved.snapshot, now, false).length ? 'changed' : 'approved'
 }
 
+/** The classes Approve the year would approve, split: `none` not approved yet, `changed` changed since approved (each in class order); `all` both, in class order. Classes with no books this year are left out. */
+export function splitToApprove(
+  classes: string[], year: string, approvals: ClassApproval[], snapshotOf: (cls: string) => SnapshotItem[],
+): { none: string[]; changed: string[]; all: string[] } {
+  const none: string[] = [], changed: string[] = [], all: string[] = []
+  for (const cls of classes) {
+    const now = snapshotOf(cls)
+    if (!now.length) continue
+    const st = approvalState(approvals.find(a => a.english_class === cls && a.academic_year === year), now)
+    if (st === 'approved') continue
+    ;(st === 'none' ? none : changed).push(cls); all.push(cls)
+  }
+  return { none, changed, all }
+}
+
 /** The classes Approve the year would approve: any with books this year that isn't approved, or has changed since. */
 export function classesToApprove(
   classes: string[], year: string, approvals: ClassApproval[], snapshotOf: (cls: string) => SnapshotItem[],
 ): string[] {
-  return classes.filter(cls => {
-    const now = snapshotOf(cls)
-    if (!now.length) return false
-    return approvalState(approvals.find(a => a.english_class === cls && a.academic_year === year), now) !== 'approved'
-  })
+  return splitToApprove(classes, year, approvals, snapshotOf).all
+}
+
+/** Lines for a confirm, as bullets, at most `max` and then "+N more" (as flagLines does for flags). */
+export function cappedLines(lines: string[], ko: boolean, max = 3): string[] {
+  const out = lines.slice(0, max).map(l => `• ${l}`)
+  if (lines.length > max) out.push(ko ? `• 외 ${lines.length - max}건` : `• +${lines.length - max} more`)
+  return out
 }
 
 /** Approves each class in turn with a fresh snapshot; one failing doesn't stop the rest. */

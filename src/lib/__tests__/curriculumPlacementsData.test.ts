@@ -82,6 +82,16 @@ describe('addOwnUnit', () => {
     expect(saveObjective).toHaveBeenCalledTimes(2)
   })
 
+  it('logs to the page it was called from: Lesson Plans by default, Class plans when it passes its path', async () => {
+    const placements = [{ id: 'p1', book_id: 'b1', english_class: 'Daisy', grade: 2, academic_year: '2026', is_master: true }] as any
+    const planner = { ...base, placements, books: [{ id: 'b1', title: MY_UNITS }] as any }
+    await addOwnUnit({ name: 'Ocean', weeks: 1, lines: [] }, at, 't1', planner)
+    expect((logActivity as any).mock.calls.map((c: any[]) => c[2].path)).toEqual(['/lesson-plans', '/lesson-plans'])
+    ;(logActivity as any).mockClear()
+    await addOwnUnit({ name: 'Ocean', weeks: 1, lines: [] }, at, 't1', planner, '/curriculum')
+    expect((logActivity as any).mock.calls.map((c: any[]) => c[2].path)).toEqual(['/curriculum', '/curriculum'])
+  })
+
   it('returns a unit error and ignores objective failures', async () => {
     ;(saveUnit as any).mockResolvedValueOnce({ id: null, error: 'boom' })
     const placements = [{ id: 'p1', book_id: 'b1', english_class: 'Daisy', grade: 2, academic_year: '2026', is_master: true }] as any

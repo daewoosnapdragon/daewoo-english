@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/activity', () => ({ logActivity: () => {} }))
 
-import { approvalState, approveClasses, classSnapshot, classesToApprove, snapshotDiff, type ClassApproval, type SnapshotItem } from '@/lib/classApproval'
+import { approvalState, approveClasses, cappedLines, classSnapshot, classesToApprove, snapshotDiff, splitToApprove, type ClassApproval, type SnapshotItem } from '@/lib/classApproval'
 import type { CurriculumPlacement } from '@/lib/curriculumPacing'
 
 const pl = (o: Partial<CurriculumPlacement> & { id: string }): CurriculumPlacement => ({
@@ -86,6 +86,23 @@ describe('classesToApprove', () => {
   })
   it('ignores an approval from another year', () => {
     expect(classesToApprove(['Camellia'], '2026', [appr('Camellia', [it_({})], '2025')], c => snaps[c])).toEqual(['Camellia'])
+  })
+})
+
+describe('splitToApprove', () => {
+  const snaps: Record<string, SnapshotItem[]> = { Lily: [it_({})], Camellia: [it_({})], Daisy: [it_({ book_id: 'b2' })], Rose: [it_({})], Sunflower: [] }
+  it('splits not approved from changed since approved, each in class order', () => {
+    const approvals = [appr('Camellia', [it_({})]), appr('Daisy', [it_({})])]
+    expect(splitToApprove(['Lily', 'Camellia', 'Daisy', 'Rose', 'Sunflower'], '2026', approvals, c => snaps[c] ?? []))
+      .toEqual({ none: ['Lily', 'Rose'], changed: ['Daisy'], all: ['Lily', 'Daisy', 'Rose'] })
+  })
+})
+
+describe('cappedLines', () => {
+  it('bullets up to the cap, then +N more', () => {
+    expect(cappedLines(['a', 'b'], false)).toEqual(['• a', '• b'])
+    expect(cappedLines(['a', 'b', 'c', 'd', 'e'], false)).toEqual(['• a', '• b', '• c', '• +2 more'])
+    expect(cappedLines(['a', 'b', 'c', 'd'], true, 2)).toEqual(['• a', '• b', '• 외 2건'])
   })
 })
 

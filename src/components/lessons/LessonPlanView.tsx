@@ -1223,7 +1223,7 @@ ${pages.join('\n')}
         {/* Click-to-place: which unit is picked and how to stop, above the days (announced when it appears) */}
         <div role="status" aria-live="polite" className="print:hidden sticky top-20 z-20">
           {picking && canEdit && (
-            <div className="mb-2 flex items-center gap-3 flex-wrap px-3 py-1.5 rounded-lg border border-accent/40 bg-accent-soft text-ink text-[length:calc(13px*var(--ts))] shadow-sm">
+            <div className="mb-2 flex items-center gap-3 flex-wrap px-3 py-1.5 rounded-lg border border-accent/40 bg-accent-light text-ink text-[length:calc(13px*var(--ts))] shadow-sm">
               <span className="flex-1 min-w-0">Placing <strong className="font-semibold">{picking.name}</strong>: click a day · Esc to stop</span>
               <button type="button" onClick={() => setPicking(null)} className="px-2.5 py-1 rounded-md border border-rule-2 bg-white text-ink-2 hover:text-ink font-semibold text-[length:calc(12px*var(--ts))]">Stop</button>
             </div>
@@ -1297,10 +1297,10 @@ ${pages.join('\n')}
                       onDrop={e => { if (!dragging) return; e.preventDefault(); const card = cardOf(e.dataTransfer.getData('text')) || dragging; setDragging(null); setDragOver(null); offOver.current = null; openDrop(card, day.date, di + 1, e.currentTarget) }}
                       style={panelOn && noG5 ? { backgroundImage: 'repeating-linear-gradient(135deg, rgb(var(--paper-2)) 0 6px, transparent 6px 12px)' } : undefined}
                       className={`border-r border-border last:border-r-0 min-h-[140px] p-3 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:[outline-offset:-3px] ${
-                        canEdit && !(picking && noG5) ? (placeable ? 'cursor-pointer hover:bg-accent-soft/60' : 'cursor-pointer hover:bg-paper-2/60') : ''
-                      } ${over ? 'bg-accent-soft/50 ring-2 ring-inset ring-accent'
-                        : placeable ? `bg-accent-soft/25 outline-dashed outline-1 outline-accent/60 [outline-offset:-5px]${isToday ? ' ring-2 ring-inset ring-accent/40' : ''}`
-                        : isToday ? 'bg-accent-soft/30 ring-2 ring-inset ring-accent/40' : blocked?.kind === 'exam' ? 'bg-warn-soft/60' : 'bg-white'}`}>
+                        canEdit && !(picking && noG5) ? (placeable ? 'cursor-pointer hover:bg-accent-light/60' : 'cursor-pointer hover:bg-paper-2/60') : ''
+                      } ${over ? 'bg-accent-light/50 ring-2 ring-inset ring-accent'
+                        : placeable ? `bg-accent-light/25 outline-dashed outline-1 outline-accent/60 [outline-offset:-5px]${isToday ? ' ring-2 ring-inset ring-accent/40' : ''}`
+                        : isToday ? 'bg-accent-light/30 ring-2 ring-inset ring-accent/40' : blocked?.kind === 'exam' ? 'bg-warn-soft/60' : 'bg-white'}`}>
                       {/* Day header */}
                       <div className={`text-[length:calc(12px*var(--ts))] font-bold mb-2 pb-1.5 border-b flex items-center justify-between ${isToday ? 'text-accent border-accent/30' : 'text-ink-3 border-border/40'}`}>
                         <span>{DAY_SHORT[di]} <span className="text-text-primary font-extrabold">{month + 1}/{day.dayNum}</span></span>
