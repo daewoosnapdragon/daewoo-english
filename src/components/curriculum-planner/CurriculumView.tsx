@@ -14,7 +14,7 @@ import ProgramMapView from './ProgramMapView'
 // Class plans: one class's books for every grade across the year, the one
 // screen for pacing. All classes this week: every class's units this week
 // and what they share. Books by class: the grid of every class plan, for
-// admin. Bookshelf: the books, their units, lessons, objectives and files.
+// everyone to edit. Bookshelf: the books, their units, lessons, objectives and files.
 // One year for the whole page: it opens on the newest academic year with
 // semester dates in Settings (the year being planned), and changing it on
 // one tab changes it on all. All classes this week keeps its own (current)
@@ -35,9 +35,8 @@ function tabFromHash(hash: string): Tab {
 }
 
 export default function CurriculumView() {
-  const { currentTeacher, language, semesters, activeSemester } = useApp()
+  const { language, semesters, activeSemester } = useApp()
   const ko = language === 'ko'
-  const canManage = currentTeacher?.role === 'admin' || !!currentTeacher?.is_head_teacher
   const [tab, setTab] = useState<Tab>('plans')
   const [year, setYear] = useState('')
   const theYear = year || defaultPlanningYear(semesters, activeSemester?.academic_year)
@@ -46,13 +45,13 @@ export default function CurriculumView() {
     fromHash(); window.addEventListener('hashchange', fromHash); return () => window.removeEventListener('hashchange', fromHash)
   }, [])
   const go = (t: Tab) => { setTab(t); history.replaceState(null, '', `#${t}`) }
-  const shown: Tab = tab === 'books' && !canManage ? 'plans' : tab
+  const shown: Tab = tab
   useViewLog(`Curriculum · ${{ plans: 'class plans', week: 'program week', books: 'books', bookshelf: 'bookshelf' }[shown]}`)
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode; hidden?: boolean }[] = [
     { id: 'plans', label: ko ? '학급 계획' : 'Class plans', icon: <CalendarRange size={13} /> },
     { id: 'week', label: ko ? '이번 주 전체 반' : 'All classes this week', icon: <TrainFront size={13} /> },
-    { id: 'books', label: ko ? '반별 교재' : 'Books by class', icon: <Map size={13} />, hidden: !canManage },
+    { id: 'books', label: ko ? '반별 교재' : 'Books by class', icon: <Map size={13} /> },
     { id: 'bookshelf', label: ko ? '책꽂이' : 'Bookshelf', icon: <BookOpen size={13} /> },
   ]
 

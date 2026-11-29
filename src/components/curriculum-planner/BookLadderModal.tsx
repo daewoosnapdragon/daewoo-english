@@ -3,10 +3,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Overlay from '@/components/ui/Overlay'
 import { STRAND_LABEL, bookName, levelShort, type CurriculumBook } from '@/lib/curriculumCore'
-import { TERMS, TERM_LABEL, groupByModule, planModules, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
+import { TERMS, TERM_LABEL, groupByModule, planModuleKeys, planModules, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { assignBook } from '@/lib/curriculumPlacementsData'
 import { lastYearFor } from '@/lib/yearPlan'
 import { compareLevels, ladderMarks, neighbours, resolveLadders, type Mark, type ResolvedTrack, type Rung } from '@/lib/bookLadder'
+import { conflictText, findConflicts } from '@/lib/classConflicts'
 import type { Planner } from './usePlanner'
 import { Check, Loader2, X } from 'lucide-react'
 
@@ -83,6 +84,17 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
     const groups = modulesOf(book)
     return [{ book, term, groups, modules: x.modules, dup: mine.some(e => e.book_id === book.id && (e.term === term || e.term === 'year' || term === 'year')) }]
   })
+  // Clashes for each pick: this year's placements plus a stand-in for every pick, flagged the way a saved one would be.
+  const pickFlags = findConflicts({
+    placements: [...p.placements, ...chosen.map(c => ({ id: 'pick:' + c.book.id, book_id: c.book.id, english_class: cls, grade, academic_year: year, term: c.term, is_master: true, aim_date: null, created_by: null, created_at: '', updated_at: '' }))],
+    year, prevYear, books: p.books, series: p.series,
+    modulesOf: pl => {
+      if (pl.id.startsWith('pick:')) return chosen.find(c => 'pick:' + c.book.id === pl.id)?.modules ?? []
+      const b = p.books.find(x => x.id === pl.book_id)
+      return b && seriesOf(b)?.kind === 'anthology' ? planModuleKeys(p.pacing.filter(r => r.placement_id === pl.id), p.units) : []
+    },
+  })
+  const bookNameOf = (id: string) => { const b = p.books.find(x => x.id === id); return b ? nameOf(b) : '?' }
   const isPicked = (id: string) => picks.some(x => x.id === id)
   const toggle = (id: string) => setPicks(ps => ps.some(x => x.id === id) ? ps.filter(x => x.id !== id) : [...ps, { id, term: defaultTerm, modules: [] }])
   const setTermOf = (id: string, term: Term) => setPicks(ps => ps.map(x => x.id === id ? { ...x, term } : x))
@@ -236,8 +248,10 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
               <div className="flex gap-2 flex-wrap">
                 {chosen.map(c => {
                   const lastMods = c.groups.length ? lastModules(c.book) : ''
+                  const why = (pickFlags.get('pick:' + c.book.id) || []).map(f => conflictText(f, grade, bookNameOf, ko))
                   return (
-                  <span key={c.book.id} className={`inline-flex items-center gap-1.5 flex-wrap min-h-8 py-1 pl-2.5 pr-1 rounded border ${c.dup ? 'border-warn' : 'border-ink'} bg-paper-2 text-[length:calc(12.5px*var(--ts))] text-ink`}>
+                  <div key={c.book.id} className="flex flex-col gap-0.5">
+                  <span className={`inline-flex items-center gap-1.5 flex-wrap min-h-8 py-1 pl-2.5 pr-1 rounded border ${c.dup ? 'border-warn' : 'border-ink'} bg-paper-2 text-[length:calc(12.5px*var(--ts))] text-ink`}>
                     <b className="font-semibold">{nameOf(c.book)}</b>
                     <select value={c.term} onChange={e => setTermOf(c.book.id, e.target.value as Term)} aria-label={ko ? '기간' : 'Term'} className="h-6 px-1 bg-surface border border-rule-2 rounded text-[length:calc(12px*var(--ts))] text-ink">{terms.map(t => <option key={t} value={t}>{ko ? TERM_LABEL[t].ko : TERM_LABEL[t].en}</option>)}</select>
                     {c.groups.length > 0 && (
@@ -255,6 +269,8 @@ export default function BookLadderModal({ p, ko, me, cls, grade, year, prevYear,
                     {c.dup && <span className="text-[length:calc(11.5px*var(--ts))] text-warn">{ko ? '이미 배치됨' : 'already placed for this term'}</span>}
                     <button onClick={() => toggle(c.book.id)} aria-label={ko ? '빼기' : 'Unpick'} className="p-1 rounded text-ink-3 hover:text-ink hover:bg-surface"><X size={12} /></button>
                   </span>
+                  {why.map((w, i) => <span key={i} className={`${small} text-warn`}>{w}</span>)}
+                  </div>
                   )
                 })}
               </div>

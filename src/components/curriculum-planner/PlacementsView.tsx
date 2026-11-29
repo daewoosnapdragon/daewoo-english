@@ -6,19 +6,22 @@ import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot } from '@/lib/utils'
 import { STRAND_LABEL, bookName, colorHex, levelShort, type CurriculumBook, type Strand } from '@/lib/curriculumCore'
-import { TERMS, TERM_LABEL, academicYears, planModules, termsFor, yearWeeks, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
+import { TERMS, TERM_LABEL, academicYears, planModules, planModuleKeys, termsFor, yearWeeks, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { copyPlacements, deletePlacement, setAimDate, updatePlacementTerm } from '@/lib/curriculumPlacementsData'
 import { usePlanner, type Planner } from './usePlanner'
 import PeriodsLine from './PeriodsLine'
 import { Copy, Loader2, Plus, Trash2 } from 'lucide-react'
 import BookLadderModal from './BookLadderModal'
 import { needsUpdate } from '@/lib/dbUpdate'
+import { conflictText, findConflicts } from '@/lib/classConflicts'
 
-// ─── Books by class: every class's books at a glance (admin) ────────────────
+// ─── Books by class: every class's books at a glance (everyone edits) ────────────────
 // One grid for the year: a row per level, a column per grade, each book as a
 // chip. Assigning a book is a book and a term; its units are paced on Class
 // plans. + Place opens the book ladder (last year, next, jump 2 and the
-// classes either side). Copy brings another grade's books over.
+// classes either side). Copy brings another grade's books over. A chip
+// that clashes with the classes either side or last year is flagged in amber;
+// flags never block anything.
 
 const sel = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink'
 const btn = 'h-8 px-3 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink disabled:opacity-40 inline-flex items-center gap-1.5 whitespace-nowrap'
@@ -58,24 +61,33 @@ export default function MapView({ year: theYear, onYear }: { year: string; onYea
   if (p.missing) return <p className="text-[length:calc(12.5px*var(--ts))] text-warn">{/* supabase/migration-curriculum-catalogue.sql, supabase/migration-curriculum-placements.sql */}{p.missing === 'catalogue' ? needsUpdate({ en: 'curriculum catalog', ko: '교재 목록' }, ko) : needsUpdate({ en: 'curriculum placements', ko: '교재 배치' }, ko)}</p>
 
   const TERM_TAG: Record<Term, string> = { spring: ko ? '봄' : 'Sp', fall: ko ? '가을' : 'F', year: ko ? '한 해' : 'Yr' }
+  // Clashes with the classes either side and last year, for this year's placements (plain const: no hooks after the early returns).
+  const flags = findConflicts({
+    placements: p.placements, year: theYear, prevYear, books: p.books, series: p.series,
+    modulesOf: pl => { const b = p.books.find(x => x.id === pl.book_id); const s = b ? seriesOf(b) : undefined; return s?.kind === 'anthology' ? planModuleKeys(p.pacing.filter(r => r.placement_id === pl.id), p.units) : [] },
+  })
+  const bookNameOf = (id: string) => { const b = p.books.find(x => x.id === id); return b ? bookName(b, seriesOf(b)) : '?' }
   const showTags = terms.length > 1 || masters.some(x => !terms.includes(x.term))
   const chip = (pl: CurriculumPlacement) => {
     const book = p.books.find(b => b.id === pl.book_id)
     const se = book ? seriesOf(book) : undefined
     const on = open === pl.id
     const color = colorHex(se?.color || 'slate')
+    const fl = flags.get(pl.id) || []
+    const flagLines = fl.map(c => conflictText(c, pl.grade, bookNameOf, ko))
     // An anthology (Into Reading) shows which modules are on its plan; other books show their full level when the mark shortens it.
     const mods = se?.kind === 'anthology' ? planModules(p.pacing.filter(r => r.placement_id === pl.id), p.units) : ''
     const sub = se?.kind === 'anthology' ? (mods || (ko ? '모듈 아직 없음' : 'no modules yet')) : book && levelShort(book.level_number) !== book.level_number ? book.level_number : ''
     return (
       <button key={pl.id} onClick={() => { setOpen(on ? null : pl.id); setPlacing(null); setCopying(null) }}
-        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${TERM_LABEL[pl.term].en}`}>
+        className={`w-full flex items-center gap-1.5 rounded px-1.5 py-1 text-left border ${on ? 'border-ink bg-paper-2' : fl.length ? 'border-warn bg-surface' : 'border-rule hover:border-rule-2 bg-surface'}`} style={{ borderLeft: `3px solid ${color}` }} title={`${label(pl)}${mods ? ` · ${mods}` : ''} · ${TERM_LABEL[pl.term].en}${flagLines.length ? `\n${flagLines.join('\n')}` : ''}`}>
         <span className="font-display text-[length:calc(15px*var(--ts))] leading-none shrink-0" style={{ color }}>{levelShort(book?.level_number) || '·'}</span>
         {/* One line, so every chip is the same height and a subject's books stay level across the grades. */}
         <span className="min-w-0 flex-1 truncate text-[length:calc(11.5px*var(--ts))]">
           <span className="font-medium text-ink">{se?.name || '?'}</span>
           {sub && <span className={mods ? 'text-ink-2 font-medium' : 'text-ink-3'}> {sub}</span>}
         </span>
+        {fl.length > 0 && <span className="shrink-0 text-warn font-bold text-[length:calc(11.5px*var(--ts))]" aria-label={ko ? '겹침 있음' : 'clash'}>!</span>}
         {showTags && <span className={`shrink-0 text-[length:calc(11.5px*var(--ts))] font-semibold px-1 rounded ${pl.term === 'year' ? 'bg-ink text-paper' : 'bg-paper-3 text-ink-2'}`}>{TERM_TAG[pl.term]}</span>}
       </button>
     )
