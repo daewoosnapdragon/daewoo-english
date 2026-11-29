@@ -3,9 +3,10 @@ import { pacingPatchesJson, tryRpc } from '@/lib/curriculumRpc'
 import { fetchAll } from '@/lib/fetchAll'
 import { logActivity } from '@/lib/activity'
 import { insertInBookOrder, parseParts } from '@/lib/classPlan'
-import { saveBook, saveSeries } from '@/lib/curriculumData'
-import type { CurriculumSeries, CurriculumUnit, Strand } from '@/lib/curriculumCore'
-import type { CurriculumPacing, CurriculumPlacement, Term, UnitDone } from '@/lib/curriculumPacing'
+import { saveBook, saveSeries, saveUnit, saveObjective } from '@/lib/curriculumData'
+import { norm } from '@/lib/planLinks'
+import type { CurriculumBook, CurriculumSeries, CurriculumUnit, Strand } from '@/lib/curriculumCore'
+import { termDates, type CurriculumPacing, type CurriculumPlacement, type SemesterLike, type Term, type UnitDone } from '@/lib/curriculumPacing'
 
 // ─── Class plans: the reads and writes ───────────────────────────
 // A book for a class and grade (a placement) is created with a plan row for
@@ -244,4 +245,66 @@ export async function copyPlacements(from: { english_class: string; grade: numbe
   }
   if (copied) logActivity('created', `Copied ${copied} placements from ${from.english_class} G${from.grade} ${from.academic_year} to ${to.english_class} G${to.grade} ${to.academic_year}`, { path: PATH })
   return { copied, error: null }
+}
+
+
+export const MY_UNITS = 'My units'
+
+const stripWill = (t: string) => norm(t).replace(/^students will\s+/, '').replace(/\.$/, '')
+
+/**
+ * A teacher's own unit for a class: one book "My units" per class, grade and year; each unit is a unit of that
+ * book with a pacing row at the end of the plan. Lines typed with it are saved as objectives (a failure there is silent).
+ */
+export async function addOwnUnit(
+  d: { name: string; weeks: number; lines: string[] },
+  at: { english_class: string; grade: number; academic_year: string; monthFirst: string },
+  teacherId: string,
+  planner: { placements: CurriculumPlacement[]; books: CurriculumBook[]; series: CurriculumSeries[]; pacing: CurriculumPacing[]; units: CurriculumUnit[]; semesters: SemesterLike[] },
+): Promise<{ unitId: string | null; placementId: string | null; error: string | null }> {
+  const name = d.name.trim()
+  if (!name) return { unitId: null, placementId: null, error: 'Give the unit a name' }
+  const weeks = Number(d.weeks) || 1
+  const label = `${at.english_class} G${at.grade} · ${MY_UNITS}`
+  const mine = planner.placements.find(p => p.is_master && p.english_class === at.english_class && p.grade === at.grade && p.academic_year === at.academic_year
+    && planner.books.find(b => b.id === p.book_id)?.title === MY_UNITS)
+  let unit: CurriculumUnit | null = null
+  let placementId: string | null = null
+  if (!mine) {
+    const covers = (h: 'fall' | 'spring') => { const t = termDates(planner.semesters, at.academic_year, h); return !!t.start && !!t.end && t.start <= at.monthFirst && at.monthFirst <= t.end }
+    const term: Term = covers('fall') ? 'fall' : covers('spring') ? 'spring' : 'year'
+    const r = await addOwnBook({ title: MY_UNITS, kind: 'Other', term, parts: name }, at, teacherId, planner.series)
+    if (r.error || !r.bookId || !r.placementId) return { unitId: null, placementId: null, error: r.error || 'Could not add the book' }
+    placementId = r.placementId
+    const { data, error } = await supabase.from('curriculum_units').select('*').eq('book_id', r.bookId).eq('title', name).limit(1)
+    const row = ((data || []) as CurriculumUnit[])[0]
+    if (error || !row) return { unitId: null, placementId, error: error?.message || 'Could not find the new unit' }
+    const { error: ue } = await supabase.from('curriculum_units').update({ default_weeks: weeks }).eq('id', row.id)
+    if (ue) return { unitId: row.id, placementId, error: ue.message }
+    unit = { ...row, default_weeks: weeks }
+    const pe = await addPacing(placementId, unit, 0, label)
+    if (pe) return { unitId: unit.id, placementId, error: pe }
+  } else {
+    placementId = mine.id
+    const maxUnit = planner.units.filter(u => u.book_id === mine.book_id).reduce((m, u) => Math.max(m, u.sort_order), 0)
+    const lastRow = planner.pacing.filter(r => r.placement_id === mine.id && r.owner === 'master').reduce((m, r) => Math.max(m, r.sort_order), 0)
+    const s = await saveUnit(null, mine.book_id, { title: name, summary: '', default_weeks: weeks, skill_tags: [], ccss_codes: [], drive_folder_url: '' }, { after: maxUnit, label, strand: 'other', known: [] })
+    if (s.error || !s.id) return { unitId: null, placementId, error: s.error || 'Could not add the unit' }
+    unit = { id: s.id, book_id: mine.book_id, sort_order: maxUnit + 1, title: name, default_weeks: weeks } as CurriculumUnit
+    const pe = await addPacing(placementId, unit, lastRow, label)
+    if (pe) return { unitId: unit.id, placementId, error: pe }
+    logActivity('created', `Added own unit ${name} to ${at.english_class} G${at.grade}`, { path: '/lesson-plans' })
+  }
+  const lines = d.lines.map(l => l.trim()).filter(Boolean)
+  for (let i = 0; i < lines.length; i++) {
+    try { await saveObjective(null, unit.id, lines[i], i, label) } catch { /* silent */ }
+  }
+  return { unitId: unit.id, placementId, error: null }
+}
+
+/** Saves a written "Students will" line for a unit so it is offered again, unless the unit already has it. Never throws. */
+export async function rememberLine(unitId: string, text: string, existing: { text: string }[], label: string): Promise<void> {
+  const t = stripWill(text)
+  if (!t || existing.some(e => stripWill(e.text) === t)) return
+  try { await saveObjective(null, unitId, text, existing.length, label) } catch { /* silent */ }
 }
