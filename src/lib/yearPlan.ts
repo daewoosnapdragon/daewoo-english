@@ -2,12 +2,16 @@ import { splitUnitTitle } from '@/lib/curriculumCore'
 import { addDays, mondayOf, termDates, weekList, type CurriculumPlacement, type SemesterLike, type Term, type YearWeeks } from '@/lib/curriculumPacing'
 
 // ─── Year plan: the pure parts of dragging a book on the timeline ──────────
-// Drag a book's end and its units share the new length evenly; drag the line
-// between two units and one gets what the other loses. Weeks move by a step:
-// whole weeks on Class plans (an Into Reading story may stay half a week), half
-// weeks by default, and no unit goes below half a week, as setPacingWeeks stores them. The
-// pointer is read in columns of the year view; holiday columns are not
-// teaching weeks, so they are skipped. See ClassPlanView.tsx.
+// On Class plans each edge moves one thing: a book's end grip stretches or
+// squeezes only its last bar (tradeBars/growBar/slideBar/pullEnd below), the
+// line between two bars trades time between those two, and a slid bar keeps
+// its length while the bars either side give or take the time, so the bars
+// after and the book's end stay put. A bar's units share its change in steps:
+// whole weeks (an Into Reading story may be half a week), none below its floor,
+// as setPacingWeeks stores them in half weeks. Edges snap onto the semester
+// break and the term end (snapDelta). The pointer is read in columns of the
+// year view; holiday columns are not teaching weeks, so they are skipped.
+// The older helpers (spreadEvenly, moveBoundary, moveUnits) are kept for their tests. See ClassPlanView.tsx.
 
 const half = (n: number, step = 0.5) => Math.round(n / step) * step
 /** A unit's floor in a drag: one step, or its length when the drag started if that was already shorter (a half-week unit in a whole-week drag is never grown by it). */
@@ -126,6 +130,27 @@ export function growBar(weeks: number[], bar: [number, number], delta: number, s
   return out
 }
 
+/** The book's end grip moved `delta` weeks when the book may run past its term: `bar` is the last bar that can be seen (the one the term-end cut falls in) and `tail`
+ *  the units after it, hidden past the term's end. Growing changes only `bar`; shrinking takes the hidden units' slack first, so the book is pulled back inside its term,
+ *  then `bar`'s. Units before `lo` keep theirs. `done`: the change actually made (less than `delta` when everything is at its floor). */
+export function pullEnd(weeks: number[], bar: [number, number], tail: [number, number] | null, delta: number, step: Grain = 1, tailStep: Grain = step, lo = 0): { weeks: number[]; done: number } {
+  const total = (a: number[]) => a.reduce((x, y) => x + y, 0)
+  let out: number[]
+  if (delta >= 0 || !okRange(tail, weeks.length)) out = growBar(weeks, bar, delta, step, lo)
+  else {
+    out = weeks.slice()
+    let rest = -delta
+    const f = Math.max(tail[0], lo)
+    if (f <= tail[1]) {
+      const T = weeks.slice(f, tail[1] + 1), take = Math.min(rest, barSlack(T, tailStep))
+      put(out, f, shareChange(T, -take, tailStep, 'end'))
+      rest -= take
+    }
+    if (rest > EPS) out = growBar(out, bar, -rest, step, lo)
+  }
+  return { weeks: out, done: tidy(total(out) - total(weeks)) }
+}
+
 /** Bar `bar` slid `delta` weeks, keeping its length: the bar before (`prev`) grows or shrinks to fill, and the bar after (`next`) gives the time back or takes it,
  *  so the bars after stay where they are. With no bar after, the book's end moves. With no bar before, nothing slides (the first bar is where the book starts).
  *  The slide stops where `prev` (sliding back) or `next` (sliding on) is at its floors. */
@@ -143,12 +168,14 @@ export function slideBar(weeks: number[], prev: [number, number] | null, bar: [n
 }
 
 /** How far a drag moves an edge: whole weeks (`dt` rounded), unless the edge (any of `edge0`, in teaching weeks) comes within `within` weeks of a target
- *  (the semester break, the term end), when it lands exactly on it, from either side. The closest edge and target win. */
+ *  (the semester break, the term end), when it lands exactly on it, from either side. The closest edge and target win; a target that would move the edge
+ *  against the drag (back behind where it started) is skipped. */
 export function snapDelta(edge0: number | number[], dt: number, targets: number[], within = 0.75): number {
   const edges = Array.isArray(edge0) ? edge0 : [edge0]
   let best: number | null = null, gap = Infinity
   for (const e of edges) for (const t of targets) {
     if (!Number.isFinite(t) || !Number.isFinite(e)) continue
+    if ((t - e) * dt < 0) continue
     const g = Math.abs(e + dt - t)
     if (g <= within + EPS && g < gap - EPS) { gap = g; best = tidy(t - e) }
   }

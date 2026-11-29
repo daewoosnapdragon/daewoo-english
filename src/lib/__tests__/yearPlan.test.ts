@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { barSlack, changedWeeks, columnOfTeaching, growBar, moveBoundary, moveUnits, shareChange, slideBar, snapDelta, spreadEvenly, teachingAtColumn, tradeBars } from '../yearPlan'
+import { barSlack, changedWeeks, columnOfTeaching, growBar, moveBoundary, pullEnd, moveUnits, shareChange, slideBar, snapDelta, spreadEvenly, teachingAtColumn, tradeBars } from '../yearPlan'
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
 
@@ -430,5 +430,36 @@ describe('Class plans bars: each edge moves one thing', () => {
     expect(snapDelta(14, 3.8, [17])).toBe(4)
     expect(snapDelta([10, 12.5], 4.2, [17])).toBe(4.5)
     expect(snapDelta(14, 2.3, [Infinity])).toBe(2)
+  })
+})
+
+describe('the end grip on a book past its term', () => {
+  it('shrinks the hidden units past the cut first, then the last bar that shows', () => {
+    // Bars: [0..1] (shows, the cut falls in it), [2..3] hidden past the term end.
+    const w = [2, 2, 3, 3]
+    const a = pullEnd(w, [0, 1], [2, 3], -3, 1)
+    expect(a.done).toBe(-3)
+    expect(a.weeks.slice(0, 2)).toEqual([2, 2])
+    expect(sum(a.weeks.slice(2))).toBe(3)
+    expect(pullEnd(w, [0, 1], [2, 3], -6, 1)).toEqual({ weeks: [1, 1, 1, 1], done: -6 })
+    // Everything at its floor: it takes only what it can.
+    expect(pullEnd(w, [0, 1], [2, 3], -9, 1).done).toBe(-6)
+  })
+  it('grows only the bar that shows, and says when nothing could be taken', () => {
+    expect(pullEnd([2, 2, 3], [0, 1], [2, 2], 2, 1)).toEqual({ weeks: [3, 3, 3], done: 2 })
+    expect(pullEnd([1, 1], [1, 1], null, -2, 1)).toEqual({ weeks: [1, 1], done: 0 })
+    // Where the class is stays put, even in the hidden units.
+    expect(pullEnd([2, 2, 3], [0, 1], [2, 2], -3, 1, 1, 2).weeks).toEqual([2, 2, 1])
+  })
+})
+
+describe('snapping never pulls an edge against the drag', () => {
+  it('skips a target behind the way the edge is moving', () => {
+    expect(snapDelta(16.8, -0.3, [17])).toBe(-0)
+    expect(snapDelta(17.2, 0.3, [17])).toBe(0)
+    expect(snapDelta(16.8, 0.3, [17])).toBe(0.2)
+    // An edge on the break stays on it until it is dragged more than three quarters of a week away.
+    expect(snapDelta(17, 0.5, [17])).toBe(0)
+    expect(snapDelta(17, 0.8, [17])).toBe(1)
   })
 })
