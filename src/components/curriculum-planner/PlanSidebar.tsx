@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { GRADES } from '@/types'
 import { bookName, bookTone, colorHex, splitUnitTitle, type CurriculumUnit } from '@/lib/curriculumCore'
-import { TERM_LABEL, groupByModule, masterRows, type Term } from '@/lib/curriculumPacing'
+import { TERM_LABEL, groupByModule, masterRows, sectionKey, type Term } from '@/lib/curriculumPacing'
+import { moduleGroups } from '@/lib/yearPlan'
+import { hasSections } from '@/lib/classPlan'
 import { addOwnBook, dropPacingMany, placeUnits, type OwnBookDraft } from '@/lib/curriculumPlacementsData'
 import { useApp } from '@/lib/context'
 import type { Planner } from './usePlanner'
@@ -13,22 +15,27 @@ import { ChevronDown, ChevronRight, Loader2, Plus } from 'lucide-react'
 // The books assigned to this class for the picked grade, each folding to its
 // units in book order. Tick units and "Add to the plan" puts them on the
 // class's plan (at their place in the book); units already there are crossed
-// out. An anthology (Into Reading) lists its stories by module with a tick
-// per module. "+ Add a book" makes a book of the teacher's own (a novel, a
-// workbook) with its parts and assigns it to this class.
+// out. An anthology (Into Reading) lists its stories by module, and a book in
+// sections (Science of Reading) its units by section, with a tick per module or
+// section; modules start folded except the one the class is in (else the first
+// with units not on the plan). The Add / Take off button shows only once
+// something is ticked or unticked. "+ Add a book" makes a book of the teacher's
+// own (a novel, a workbook) with its parts and assigns it to this class.
 
 export const SIDEBAR_GRADE_KEY = 'classplan-sidebar-grade'
 const TERM_TAG: Record<Term, { en: string; ko: string }> = { spring: { en: 'Spring', ko: '봄' }, fall: { en: 'Fall', ko: '가을' }, year: { en: 'Year', ko: '한 해' } }
 const KINDS: OwnBookDraft['kind'][] = ['Novel study', 'Reading', 'Grammar', 'Phonics', 'Speaking', 'Writing', 'Other']
 const field = 'h-8 px-2 bg-surface border border-rule-2 rounded text-[length:calc(12.5px*var(--ts))] text-ink w-full'
 
-interface Props { p: Planner; cls: string; year: string; grade: number; onGrade: (g: number) => void; canEdit: boolean; ko: boolean; me: string; fail: (e: string | null) => boolean }
+/** `anchors`: where the class is in each book (by placement id), so the module it is in starts open. */
+interface Props { p: Planner; cls: string; year: string; grade: number; onGrade: (g: number) => void; canEdit: boolean; ko: boolean; me: string; fail: (e: string | null) => boolean; anchors?: Map<string, { unitId: string }> }
 
-export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko, me, fail }: Props) {
+export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko, me, fail, anchors }: Props) {
   const isAdmin = useApp().currentTeacher?.role === 'admin'
   const [ticked, setTicked] = useState<Set<string>>(new Set())    // units not on the plan, ticked to add
   const [untick, setUntick] = useState<Set<string>>(new Set())    // units on the plan, unticked to take off
   const [closed, setClosed] = useState<Set<string>>(new Set())   // placements folded; open by default
+  const [modOpen, setModOpen] = useState<Record<string, boolean>>({})   // modules folded or opened by hand, by `${placement}|${module}`; otherwise the default below
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
   const [target, setTarget] = useState<{ cls: string; grade: number; year: string } | null>(null)   // where the open form saves, fixed when it opened
@@ -52,6 +59,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     setUntick(t => { const n = new Set(t); units.filter(u => u.placed).forEach(u => on ? n.delete(u.id) : n.add(u.id)); return n })
   }
   const fold = (id: string) => setClosed(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const foldMod = (key: string, nowOpen: boolean) => setModOpen(m => ({ ...m, [key]: !nowOpen }))
 
   const count = pls.reduce((n, pl) => { const have = placedBy(pl.id); return n + unitsOf(pl.book_id).filter(u => ticked.has(u.id) && !have.has(u.id)).length }, 0)
   const offCount = pls.reduce((n, pl) => n + masterRows(p.pacing, pl.id).filter(r => untick.has(r.unit_id)).length, 0)
@@ -101,7 +109,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
     return (
       <label key={u.id} className={`flex items-center gap-2 px-2 py-1 ${indent ? 'pl-6' : ''} ${!canEdit ? 'opacity-50' : 'cursor-pointer hover:bg-paper'}`} title={placed ? (untick.has(u.id) ? (ko ? '저장하면 계획에서 빠집니다' : 'Comes off the plan when you save') : (ko ? '계획에 있습니다 · 체크를 풀면 뺍니다' : 'On the plan · untick to take it off')) : u.title}>
         <input type="checkbox" checked={isOn(u.id, placed)} disabled={!canEdit} onChange={() => toggle(u.id, placed)} />
-        {t.badge.length <= 8 && t.badge ? <span className="text-[length:calc(11px*var(--ts))] text-ink-3 w-10 shrink-0">{t.badge}</span> : null}
+        {t.badge.length <= 8 && t.badge ? <span className="text-[length:calc(10.5px*var(--ts))] font-mono tabular-nums text-ink-3 whitespace-nowrap w-[5.2em] shrink-0">{t.badge}</span> : null}
         <span className={`text-[length:calc(12px*var(--ts))] truncate ${placed && untick.has(u.id) ? 'line-through text-ink-3' : placed ? 'text-ink font-medium' : 'text-ink'}`}>{t.name}</span>
       </label>
     )
@@ -127,6 +135,14 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
           const us = unitsOf(b.id), have = placedBy(pl.id)
           const open = !closed.has(pl.id)
           const isAnth = se?.kind === 'anthology'
+          // By module (an anthology) or by section (a book whose units come in sections); else a plain list.
+          const grouped = isAnth || hasSections(us.map(u => sectionKey(u.title)))
+          const groups = grouped ? groupByModule(us) : []
+          // "Module 7 · The Big Outdoors" where the units' summaries name the module.
+          const names = new Map(moduleGroups(us.map(u => ({ title: u.title, summary: u.summary || '' }))).filter(g => g.label !== g.key).map(g => [g.key, g.label.slice(g.key.length).replace(/^\s*·\s*/, '')] as const))
+          // Open unless folded by hand: the module the class is in, else the first with units not on the plan.
+          const anchorUnit = anchors?.get(pl.id)?.unitId
+          const openByDefault = (groups.find(g => !!anchorUnit && g.units.some(u => u.id === anchorUnit)) ?? groups.find(g => g.units.some(u => !have.has(u.id))))?.key
           return (
             <div key={pl.id} className="border-b border-rule last:border-b-0" style={{ borderLeft: `4px solid ${colorHex(se?.color || 'slate')}` }}>
               <button onClick={() => fold(pl.id)} aria-expanded={open} className="w-full flex items-center gap-1.5 px-2 py-1.5 text-left hover:bg-paper">
@@ -136,17 +152,22 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
               </button>
               {open && (us.length === 0
                 ? <p className="m-0 px-3 pb-2 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '이 책에는 아직 단원이 없습니다.' : 'No units in this book yet.'}</p>
-                : isAnth
-                  ? groupByModule(us).map(g => {
+                : grouped
+                  ? groups.map(g => {
                     const all = g.units.length > 0 && g.units.every(u => isOn(u.id, have.has(u.id))), some = g.units.some(u => isOn(u.id, have.has(u.id)))
+                    const mk = `${pl.id}|${g.key}`, mOpen = modOpen[mk] ?? g.key === openByDefault
+                    const label = names.get(g.key) ? `${g.label} · ${names.get(g.key)}` : g.label
                     return (
                       <div key={g.key}>
-                        <label className={`flex items-center gap-2 px-2 py-1 bg-paper-2 ${canEdit ? 'cursor-pointer' : 'opacity-50'}`}>
-                          <input type="checkbox" checked={all} disabled={!canEdit} ref={el => { if (el) el.indeterminate = some && !all }} onChange={() => setMany(g.units.map(u => ({ id: u.id, placed: have.has(u.id) })), !all)} />
-                          <span className="text-[length:calc(11.5px*var(--ts))] font-semibold text-ink truncate">{g.label}</span>
-                          <span className="ml-auto text-[length:calc(11px*var(--ts))] text-ink-3">{g.units.filter(u => have.has(u.id)).length}/{g.units.length}</span>
-                        </label>
-                        {g.units.map(u => unitRow(u, have.has(u.id), true))}
+                        <div className={`flex items-center gap-2 px-2 py-1 bg-paper-2 ${canEdit ? '' : 'opacity-50'}`}>
+                          <input type="checkbox" checked={all} disabled={!canEdit} aria-label={label} ref={el => { if (el) el.indeterminate = some && !all }} onChange={() => setMany(g.units.map(u => ({ id: u.id, placed: have.has(u.id) })), !all)} />
+                          <button onClick={() => foldMod(mk, mOpen)} aria-expanded={mOpen} title={label} className="min-w-0 flex-1 flex items-center gap-1 text-left">
+                            {mOpen ? <ChevronDown size={12} className="text-ink-3 shrink-0" /> : <ChevronRight size={12} className="text-ink-3 shrink-0" />}
+                            <span className="min-w-0 flex-1 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink truncate">{label}</span>
+                            <span className="shrink-0 text-[length:calc(11px*var(--ts))] text-ink-3 tabular-nums">{g.units.filter(u => have.has(u.id)).length}/{g.units.length}</span>
+                          </button>
+                        </div>
+                        {mOpen && g.units.map(u => unitRow(u, have.has(u.id), true))}
                       </div>
                     )
                   })
@@ -157,7 +178,8 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
       </div>
       {canEdit && (
         <div className="border-t border-rule p-2 flex flex-col gap-2">
-          {pls.length > 0 && (
+          {pls.length > 0 && !count && !offCount && <p className="m-0 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '단원에 체크하면 계획에 추가하는 버튼이 나타납니다.' : 'Tick units to add them; the Add button appears once something is ticked.'}</p>}
+          {pls.length > 0 && (count > 0 || offCount > 0) && (
             <button onClick={save} disabled={(!count && !offCount) || busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
               {busy && <Loader2 size={13} className="animate-spin" />}
               {ko

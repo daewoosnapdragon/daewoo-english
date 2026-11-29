@@ -51,10 +51,10 @@ export function parseParts(text: string): string[] {
   })
 }
 
-/** Other classes and grades on the same book in the same year (master plans only), by class then grade, at most 6. */
+/** Other classes on the same book in the same year (master plans only), by class then grade, at most 6. The class's own other grades are left out: they are on the same screen. */
 export function othersOnBook(all: CurriculumPlacement[], pl: CurriculumPlacement): CurriculumPlacement[] {
   return all
-    .filter(p => p.is_master && p.book_id === pl.book_id && p.academic_year === pl.academic_year && !(p.english_class === pl.english_class && p.grade === pl.grade))
+    .filter(p => p.is_master && p.book_id === pl.book_id && p.academic_year === pl.academic_year && p.english_class !== pl.english_class)
     .sort((a, b) => a.english_class.localeCompare(b.english_class) || a.grade - b.grade)
     .slice(0, 6)
 }
@@ -64,4 +64,36 @@ export function zoomWindow(view: 'year' | 'spring' | 'fall', springCols: number,
   if (view === 'spring') return { c0: 0, c1: springCols }
   if (view === 'fall') return { c0: springCols, c1: n }
   return { c0: 0, c1: n }
+}
+
+/** A book's units (as their sectionKey, in plan order) as runs: consecutive units of one section (a key other than 'other') make one run; a unit outside a section is a run of its own (key null). */
+export function sectionRuns(keys: string[]): { key: string | null; from: number; to: number }[] {
+  const out: { key: string | null; from: number; to: number }[] = []
+  keys.forEach((k, i) => {
+    const key = k && k !== 'other' ? k : null
+    const last = out[out.length - 1]
+    if (key && last && last.key === key) last.to = i
+    else out.push({ key, from: i, to: i })
+  })
+  return out
+}
+
+/** Whether a book's units fall into sections: at least two units in a row share one (Science of Reading's Short Vowels, Digraphs...). */
+export const hasSections = (keys: string[]) => sectionRuns(keys).some(r => r.key !== null && r.to > r.from)
+
+/** The header columns (0-based, inside c0..c1) that get a month name: the window's first column and each column where a new month starts,
+ *  skipping one that would sit within `minGap` columns of the month name before it (so two names never overlap). */
+export function monthLabelCols(mondays: string[], c0: number, c1: number, minGap: number): number[] {
+  const out: number[] = []
+  for (let i = c0; i < Math.min(c1, mondays.length); i++) {
+    if (i > c0 && mondays[i].slice(5, 7) === mondays[i - 1].slice(5, 7)) continue
+    if (out.length && i - out[out.length - 1] < minGap) continue
+    out.push(i)
+  }
+  return out
+}
+
+/** The header columns (0-based) whose week number is shown when only every `every`th is: Week 1, 1 + every, ... of each term (numbers per term, as schoolWeekLabels). */
+export function sparseWeekCols(weekNo: (number | null)[], every: number): number[] {
+  return weekNo.flatMap((n, i) => n !== null && (n - 1) % Math.max(1, every) === 0 ? [i] : [])
 }

@@ -5,11 +5,11 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '@/lib/context'
 import { GRADES, PLACED_ENGLISH_CLASSES } from '@/types'
 import { classDot, getKSTDateString } from '@/lib/utils'
-import { STRANDS, STRAND_LABEL, bookName, bookTone, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
+import { STRANDS, STRAND_LABEL, bookName, bookTone, splitUnitTitle, type CurriculumBook, type CurriculumSeries, type Strand } from '@/lib/curriculumCore'
 import { TERM_LABEL, academicYears, addDays, aimWeek, mondayOf, masterRows, placementLength, reviewOf, sectionEnds, sectionKey, todayPosition, totalWeeks, viewShift, type CurriculumPlacement, type Term } from '@/lib/curriculumPacing'
 import { schoolWeekLabels, stretchModule } from '@/lib/classDrift'
 import { changedWeeks, classKey, columnOfTeaching, levelForAll, levelTestDates, moduleGroups, moveBoundary, moveUnits, pickLabel, spreadEvenly, teachingAtColumn, teachingAtColumnOpen, unitAt, unitLabels } from '@/lib/yearPlan'
-import { followOnStarts, othersOnBook, zoomWindow } from '@/lib/classPlan'
+import { followOnStarts, hasSections, monthLabelCols, othersOnBook, sectionRuns, sparseWeekCols, zoomWindow } from '@/lib/classPlan'
 import { patchMasterRows, setReviewWeeks } from '@/lib/curriculumPlacementsData'
 import { needsUpdate } from '@/lib/dbUpdate'
 import { usePlanner } from './usePlanner'
@@ -24,8 +24,8 @@ import { ChevronLeft, ChevronRight, Loader2, RotateCcw, Trash2 } from 'lucide-re
 // with its books across the year; books on one line follow on (each starts
 // where the one before it ends, in the order they were assigned). Year shows
 // spring and fall (a half with no dates in Settings is assumed and shaded);
-// Spring or Fall zooms to that half with week dates. Into Reading by module,
-// phonics by pattern, level tests as dashed lines tagged with the unit each
+// Spring or Fall zooms to that half with week dates (Year numbers Week 1, 5, 9...). Into Reading by module,
+// phonics by pattern (by section in Year view), level tests as dashed lines tagged with the unit each
 // book is on, aim dates as flags, and overflow past the term or year in red.
 // The class's own teacher, admin and head teachers drag a book's end to
 // stretch it (units share the time evenly), the line after a unit to lengthen
@@ -44,8 +44,11 @@ const btn = `${btnBase} border-rule-2 text-ink-2 hover:text-ink`
 const num = (n: number) => Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10)
 const fmtDay = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const fmtMonth = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })
-/** The table's columns: grade, subject, the line's books, then the year. */
-const COLS = '52px 84px minmax(150px, 210px) minmax(480px, 1fr)'
+/** The table's columns: one label column (the grade's header, or a line's subject over its books), then the year. */
+const COLS = 'minmax(170px, 190px) minmax(480px, 1fr)'
+/** In Year view only every this-many-th week is numbered (Week 1, 5, 9... per term), and no month name sits closer than MONTH_GAP columns to the one before. */
+const YEAR_WEEK_EVERY = 4
+const MONTH_GAP = 3
 const TRACK_PAD = 80          // right of the last week: room for a long book's handle and its overflow marker
 const TALL_ROW = 116          // a phonics row with many units: room for a pattern written up its bar
 const STRIP = 6               // a folded grade: one strip this tall per book, a line per subject
@@ -66,10 +69,11 @@ const initials = (name: string) => name.split(/\s+/).filter(Boolean).map(w => /^
 
 /** A drag in progress: where the pointer and the grabbed edge (col0) were when it started, the width of the lane it is measured against, and the zoom's window width in columns (wc).
  *  `w0` is the book's weeks as drawn (re-anchored when the class has moved). `k`: the first unit an end drag spreads over, the unit before a line, or the first unit slid;
- *  `to`: the last unit slid, or a module's last story for the line after it. `anth`: an Into Reading book, whose stories may stay in half weeks. */
-interface Drag { plId: string; kind: 'end' | 'div' | 'move'; k: number; to?: number; w0: number[]; grade: number; x0: number; col0: number; width: number; wc: number; anth: boolean }
-/** A bar: a unit, or a module of an anthology. `labels` longest first; bars of one `kind` (Unit n, SL n, module) take the same form across a row. */
-interface Seg { key: string; labels: string[]; kind: 'free' | 'unit' | 'sl' | 'mod'; alt: boolean; title: string; from: number; to: number }
+ *  `to`: the last unit slid, or a module's last story for the line after it. `anth`: an Into Reading book, whose stories may stay in half weeks.
+ *  `group`: the bar is a module, or a section drawn as one bar in Year view: the line after it stretches all its units evenly. */
+interface Drag { plId: string; kind: 'end' | 'div' | 'move'; k: number; to?: number; w0: number[]; grade: number; x0: number; col0: number; width: number; wc: number; anth: boolean; group: boolean }
+/** A bar: a unit, a module of an anthology, or (Year view) a section of a phonics book. `labels` longest first; bars of one `kind` (Unit n, SL n) take the same form across a row. */
+interface Seg { key: string; labels: string[]; kind: 'free' | 'unit' | 'sl' | 'mod' | 'sec'; alt: boolean; title: string; from: number; to: number }
 type Row = { key: string; grade: number; strand: Strand }
 
 /** The class, grade and year a link asks for: #plans?cls=Daisy&grade=2&year=2027-2028 (All classes this week's "Open plan"). */
@@ -300,8 +304,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       else if (drag.kind === 'move') next = moveUnits(drag.w0, drag.k, to, dt, 1)
       // Review weeks keep their length; the units from k on share the rest.
       else if (drag.kind === 'end') next = stretchFrom(drag.w0, drag.k, sumOf(drag.w0.slice(drag.k)) + dt, drag.anth)
-      // The line after a module stretches it, its stories sharing the change; the line after a unit lengthens just that unit.
-      else next = drag.anth ? stretchModule(drag.w0, drag.k, to, d) : moveBoundary(drag.w0, drag.k, dt, 1)
+      // The line after a module (or a section in Year view) stretches it, its units sharing the change; the line after a unit lengthens just that unit.
+      else next = drag.group ? stretchModule(drag.w0, drag.k, to, d) : moveBoundary(drag.w0, drag.k, dt, 1)
       setDraft({ id: drag.plId, weeks: next })
       setTip({ x: e.clientX, y: e.clientY, pl: drag.plId })
     }
@@ -312,7 +316,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       if (!pl || !d || d.id !== pl.id) return
       // Nothing moved (or less than a week): nothing saved, so no half-week length is rewritten by a click.
       if (d.weeks.length === drag.w0.length && d.weeks.every((x, i) => Math.abs(x - drag.w0[i]) < 1e-9)) { setDraft(null); return }
-      void save(pl, toSave(pl, d.weeks), drag.kind === 'end' ? 'stretched on the class plan' : drag.kind === 'move' ? (drag.anth ? 'a module moved on the class plan' : 'a unit moved on the class plan') : (drag.anth ? 'a module lengthened on the class plan' : 'a unit lengthened on the class plan'))
+      void save(pl, toSave(pl, d.weeks), drag.kind === 'end' ? 'stretched on the class plan' : drag.kind === 'move' ? (drag.anth ? 'a module moved on the class plan' : drag.group ? 'a section moved on the class plan' : 'a unit moved on the class plan') : (drag.anth ? 'a module lengthened on the class plan' : drag.group ? 'a section lengthened on the class plan' : 'a unit lengthened on the class plan'))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
@@ -342,11 +346,33 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     return ko ? `한 해 끝 + ${num(t - lastTeaching(h))}주` : `${num(t - lastTeaching(h))} wk after the year`
   }
   const todayPos = todayPosition(weeks, today)
-  /** A book's bars: one per unit (phonics by pattern), or one per module for an anthology. */
+  /** Whether a book is drawn one bar per section: in Year view, a book (not an anthology) whose units fall into sections (Science of Reading). */
+  const bySection = (pl: CurriculumPlacement) => {
+    if (zoom !== 'year' || seriesOf(bookOf(pl))?.kind === 'anthology') return false
+    return hasSections(rowsOf(pl.id).map(r => { const u = p.units.find(x => x.id === r.unit_id); return u ? sectionKey(u.title) : 'other' }))
+  }
+  /** A book's bars: one per unit (phonics by pattern), one per module for an anthology, or in Year view one per section for a sectioned book. */
   const segsOf = (pl: CurriculumPlacement): Seg[] => {
     const se = seriesOf(bookOf(pl)), phonics = se?.strand === 'phonics'
     const rows = rowsOf(pl.id)
     const units = rows.map(r => p.units.find(u => u.id === r.unit_id))
+    if (bySection(pl)) {
+      // Display only: a section is one bar, named flat; its patterns are in the tooltip. A unit outside a section keeps its own bar.
+      let alt = false
+      return sectionRuns(units.map(u => u ? sectionKey(u.title) : 'other')).map(run => {
+        const u0 = units[run.from]
+        if (run.key === null || run.to === run.from) {
+          const labels = u0 ? unitLabels(u0.title, phonics).map(t => sp(t)) : [`#${run.from + 1}`]
+          const kind = /^Unit \d+$/.test(labels[0]) ? 'unit' as const : /^School Link \d+$/.test(labels[0]) ? 'sl' as const : 'free' as const
+          if (run.key !== null) alt = !alt
+          return { key: rows[run.from].id, labels, kind, alt: kind === 'sl' || (run.key !== null && alt), title: u0 ? sp(u0.title) : '', from: run.from, to: run.to }
+        }
+        alt = !alt
+        const name = sp(u0 ? splitUnitTitle(u0.title).badge : run.key)
+        const patterns = units.slice(run.from, run.to + 1).map(u => u ? sp(unitLabels(u.title, phonics)[0]) : '').filter(Boolean)
+        return { key: 's' + rows[run.from].id, labels: [name], kind: 'sec' as const, alt, title: `${name} · ${patterns.join(', ')}`, from: run.from, to: run.to }
+      })
+    }
     if (se?.kind === 'anthology') return moduleGroups(units.map(u => ({ title: u?.title || '', summary: u?.summary || '' }))).map((g, i) => ({ key: g.key, labels: g.label === g.key ? [g.key] : [g.label, g.key], kind: 'mod' as const, alt: i % 2 === 1, title: `${g.label} · ${g.to - g.from + 1} ${g.to === g.from ? 'story' : 'stories'}`, from: g.from, to: g.to }))
     // Every other section (Closed Syllables, Silent e…) in the deeper fill, so a section reads as one block.
     let alt = false, prev = ''
@@ -376,8 +402,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     return { col: todayPosition(weeks, pl.aim_date), after: after > 0.01 ? after : 0 }
   }
 
-  /** A phonics book with many short units (Science of Reading: 91) gets a tall row, its patterns written up the bars so each one can be read. */
-  const tall = (r: Row) => r.strand === 'phonics' && lineOf(r.grade, r.strand).some(pl => rowsOf(pl.id).length > 16)
+  /** A phonics book with many short units (Science of Reading: 91) gets a tall row, its patterns written up the bars so each one can be read; not in Year view when it is drawn by section. */
+  const tall = (r: Row) => r.strand === 'phonics' && lineOf(r.grade, r.strand).some(pl => rowsOf(pl.id).length > 16 && !bySection(pl))
   /** A line's books in the order they run. */
   const plsOf = (r: Row) => { const st = startsOn(r.grade, r.strand); return lineOf(r.grade, r.strand).sort((a, b) => (st.get(a.id) ?? 0) - (st.get(b.id) ?? 0) || a.created_at.localeCompare(b.created_at)) }
   const hasAim = (r: Row) => lineOf(r.grade, r.strand).some(pl => !!pl.aim_date)
@@ -433,7 +459,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     const room = (L: number, R: number) => tl ? barH - 14 : (R - L) / WC * trackW - 10
     const barCls = `absolute top-[15px] rounded-[4px] text-[length:calc(11px*var(--ts))] font-semibold overflow-hidden whitespace-nowrap text-left ${tl ? 'py-1.5 leading-none [writing-mode:vertical-rl] rotate-180 flex items-center' : 'px-1 leading-[20px]'}`
     return (
-      <div data-track className="relative h-full" style={{ marginRight: TRACK_PAD }}>
+      <div data-track className="absolute inset-0" style={{ marginRight: TRACK_PAD }}>
         {/* The zoom's window: everything drawn in columns is clipped to it. */}
         <div className="absolute inset-0 overflow-hidden">
           {backdrop(r.grade)}
@@ -452,7 +478,8 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
             const reviewMenu = (e: React.MouseEvent, k: number, name: string) => { if (!canEdit) return; const rc = (e.currentTarget as HTMLElement).getBoundingClientRect(); setBookPop(null); setRvPop({ plId: pl.id, rowId: rowsP[k].id, label: name, now: reviewOf(rowsP[k]), x: rc.left + rc.width / 2, y: rc.bottom + 6 }) }
             return (
               <Fragment key={pl.id}>
-                {Math.abs(it.planned - it.sug2) > 0.01 && <div title={ko ? `제안 길이 ${num(it.sug2)}주` : `Suggested length: ${num(it.sug2)} wk`} className="absolute top-[12px] rounded border-[1.5px] border-dashed pointer-events-none" style={{ left: pos(it.startCol), width: `${(Math.max(0.5, it.sugEnd - it.startCol) / WC) * 100}%`, height: barH + 6, borderColor: tone.edge }} />}
+                {/* The suggested length: only while this book is dragged. */}
+                {drag?.plId === pl.id && Math.abs(it.planned - it.sug2) > 0.01 && <div title={ko ? `제안 길이 ${num(it.sug2)}주` : `Suggested length: ${num(it.sug2)} wk`} className="absolute top-[12px] rounded border-[1.5px] border-dashed pointer-events-none" style={{ left: pos(it.startCol), width: `${(Math.max(0.5, it.sugEnd - it.startCol) / WC) * 100}%`, height: barH + 6, borderColor: tone.edge }} />}
                 {segs.map(sg => {
                   if (!shown(sg)) return null
                   const { a, z, L, R } = span(sg)
@@ -463,7 +490,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   return (
                     <button key={sg.key + sg.from} aria-expanded={openBar?.plId === pl.id && openBar.ids[0] === rowsP[sg.from].id} title={`${sg.title} · ${num(z - a)} wk · ${ko ? '끝' : 'ends'} ${whenEnds(z, h)}${ko ? ' · 눌러서 자세히 보기' + (slides ? ', 끌어서 옮기기' : '') : ' · click for details' + (slides ? ', drag to move it' : '')}`}
                       onClick={() => { if (slid.current) return; setRvPop(null); setBookPop(null); setOpenBar(o => o && o.plId === pl.id && o.ids[0] === rowsP[sg.from].id && o.ids.length === sg.to - sg.from + 1 ? null : { plId: pl.id, ids: rowsP.slice(sg.from, sg.to + 1).map(x => x.id), grade: r.grade }) }}
-                      onPointerDown={slides ? (e: React.PointerEvent) => { if (e.button === 0) startDrag(e, { plId: pl.id, kind: 'move', k: sg.from, to: sg.to, w0: w.slice(), grade: r.grade, col0: L, anth: anthology }) } : undefined}
+                      onPointerDown={slides ? (e: React.PointerEvent) => { if (e.button === 0) startDrag(e, { plId: pl.id, kind: 'move', k: sg.from, to: sg.to, w0: w.slice(), grade: r.grade, col0: L, anth: anthology, group: anthology || sg.kind === 'sec' }) } : undefined}
                       className={`${barCls} ${slides ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-pointer'} hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent`}
                       style={{ left: `calc(${pos(L)} + 1px)`, width: `calc(${(Math.max(0.2, R - L) / WC) * 100}% - 2px)`, height: barH, background: sg.alt ? tone.alt : tone.fill, color: tone.text, boxShadow: `inset 0 0 0 1px ${tone.edge}` }}>
                       {labelOfSeg(sg, L, R)}
@@ -510,17 +537,18 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                 if (k >= w.length - 1 || k < lo) return null
                 const col = edgeR(shift + at[k] + w[k], h)
                 if (col <= 0 || col >= N || col <= c0 || col >= c1) return null
-                // A module stretches over its stories (from where the class is, in its own module).
-                const k0 = anthology ? Math.max(sg.from, lo) : k
-                return <span key={'d' + k} role="separator" aria-label={anthology ? `${ko ? '모듈 끝' : 'End of'} ${sg.key}` : `${ko ? '단원 끝' : 'End of unit'} ${k + 1}`} title={anthology ? (ko ? '끌어서 이 모듈 길이 조절 (뒤 모듈은 함께 이동)' : 'Drag to make this module longer or shorter; the modules after it move along') : (ko ? '끌어서 이 단원 길이 조절 (뒤 단원은 함께 이동)' : 'Drag to make this unit longer or shorter; the units after it move along')}
-                  onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'div', k: k0, to: k, w0: w.slice(), grade: r.grade, col0: col, anth: anthology })}
+                // A module (or a section in Year view) stretches over its units (from where the class is, in its own module).
+                const group = anthology || sg.kind === 'sec'
+                const k0 = group ? Math.max(sg.from, lo) : k
+                return <span key={'d' + k} role="separator" aria-label={anthology ? `${ko ? '모듈 끝' : 'End of'} ${sg.key}` : sg.kind === 'sec' ? `${ko ? '단원군 끝' : 'End of'} ${sg.labels[0]}` : `${ko ? '단원 끝' : 'End of unit'} ${k + 1}`} title={anthology ? (ko ? '끌어서 이 모듈 길이 조절 (뒤 모듈은 함께 이동)' : 'Drag to make this module longer or shorter; the modules after it move along') : sg.kind === 'sec' ? (ko ? '끌어서 이 단원군 길이 조절 (단원은 고르게 나눔, 뒤 단원은 함께 이동)' : 'Drag to make this section longer or shorter; its units share the time evenly and the units after it move along') : (ko ? '끌어서 이 단원 길이 조절 (뒤 단원은 함께 이동)' : 'Drag to make this unit longer or shorter; the units after it move along')}
+                  onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'div', k: k0, to: k, w0: w.slice(), grade: r.grade, col0: col, anth: anthology, group })}
                   className="absolute top-[13px] w-[10px] -ml-[5px] cursor-col-resize z-[3] group touch-none" style={{ left: pos(col), height: barH + 4 }}>
                   <span className="absolute left-[4px] top-1 bottom-1 w-[2px] rounded bg-ink opacity-0 group-hover:opacity-70" />
                 </span>
               })}
               {drags && rowsP.length > 0 && !hidePastGrip && (pastYear > 0 ? atYearEnd : (endCol > c0 + 1e-9 && endCol <= c1 + 1e-9)) && (
                 <button data-grip="1" aria-label={ko ? '책 길이 조절' : `Stretch or squeeze ${labelOf(pl)}`} title={ko ? '끌어서 길이 조절 (←/→ 키도 됨)' : 'Drag to stretch or squeeze (or use ← →)'}
-                  onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'end', k: lo, w0: w.slice(), grade: r.grade, col0: edgeR(shift + total, h), anth: anthology })}
+                  onPointerDown={e => startDrag(e, { plId: pl.id, kind: 'end', k: lo, w0: w.slice(), grade: r.grade, col0: edgeR(shift + total, h), anth: anthology, group: false })}
                   onKeyDown={e => {
                     if ((e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') || saving) return
                     e.preventDefault()
@@ -556,9 +584,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
     const tip = `${labelOf(o)} · ${o.english_class} G${o.grade} · ${num(total)} ${ko ? '주' : 'wk'} · ${ko ? '끝' : 'ends'} ${whenEnds(shift + total, h)}`
     return (
       <div key={pl.id + o.id} role="row" className="grid border-b border-rule/50 bg-paper/40" style={{ gridTemplateColumns: COLS, height: OTHER_H }}>
-        <div role="cell" />
-        <div role="cell" />
-        <div role="cell" className="px-2 flex items-center min-w-0 text-[length:calc(11px*var(--ts))] text-ink-3 leading-none"><span className="truncate" title={tip}>↳ {o.english_class} G{o.grade}{multi ? ` · ${shortOf(pl)}` : ''}</span></div>
+        <div role="cell" className="pl-4 pr-2 flex items-center min-w-0 text-[length:calc(11px*var(--ts))] text-ink-3 leading-none"><span className="truncate" title={tip}>↳ {o.english_class} G{o.grade}{multi ? ` · ${shortOf(pl)}` : ''}</span></div>
         <div role="cell" className="relative">
           <div data-track className="relative h-full" style={{ marginRight: TRACK_PAD }}>
             <div className="absolute inset-0 overflow-hidden">
@@ -603,13 +629,13 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
             const tone = bookTone(seriesOf(bookOf(pl))?.color), on = bookPop?.plId === pl.id
             const inner = <>
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: tone.alt, boxShadow: `inset 0 0 0 1px ${tone.text}` }} />
-              <span className="min-w-0 flex-1 truncate text-[length:calc(12.5px*var(--ts))] font-medium text-ink">{pls.length > 1 ? shortOf(pl) : labelOf(pl)}</span>
+              <span className="min-w-0 flex-1 line-clamp-2 break-words text-[length:calc(12.5px*var(--ts))] font-medium text-ink leading-tight">{pls.length > 1 ? shortOf(pl) : labelOf(pl)}</span>
               {(pls.length > 1 || pl.term !== 'year') && <span className="shrink-0 text-[length:calc(11px*var(--ts))] font-semibold px-1 rounded bg-paper-3 text-ink-2">{TERM_TAG[pl.term]}</span>}
             </>
             return canEdit
               ? <button key={pl.id} data-pop onClick={e => openBookPop(e, pl)} aria-expanded={on} title={`${labelOf(pl)} · ${TERM_LABEL[pl.term].en}: ${ko ? '눌러서 제안 길이로 되돌리기' : 'click to reset it to the suggested lengths'}`}
-                  className={`min-w-0 flex-1 flex items-center gap-1.5 h-7 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
-              : <div key={pl.id} title={labelOf(pl)} className="min-w-0 flex-1 flex items-center gap-1.5 h-7 px-1.5">{inner}</div>
+                  className={`min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5 rounded border text-left ${on ? 'border-ink bg-surface' : 'border-rule bg-surface hover:border-rule-2'}`}>{inner}</button>
+              : <div key={pl.id} title={labelOf(pl)} className="min-w-0 flex-1 flex items-center gap-1.5 min-h-7 py-0.5 px-1.5">{inner}</div>
           })}
         </div>
         {aims.length > 0 && (
@@ -625,17 +651,26 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   // starts) gets none; a week off for some grades keeps its number and is hatched in their lanes. Folding grades never changes it.
   const weekNo = schoolWeekLabels(weeks.map((_, i) => i < springCols ? 'spring' as const : 'fall' as const), GRADES.map(g => hol[g]?.cols ?? new Set<number>()))
   const weekForms = (n: number) => ko ? [`${n}주차`, `${n}주`, String(n)] : [`Week ${n}`, `W ${n}`, String(n)]
-  // One form for the whole row (the widest number decides), so it never reads Week 9 next to W 10.
-  const weekLevel = levelForAll([weekForms(Math.max(1, ...weekNo.map(n => n ?? 0)))], [trackW / WC - 6], t => textWidth(t, fontPx))
+  // Year view numbers only Week 1, 5, 9... of each term (every number would collide), each with the room of the weeks up to the next; Spring and Fall number every week.
+  const yearView = zoom === 'year'
+  const weekEvery = yearView ? YEAR_WEEK_EVERY : 1
+  const shownCols = sparseWeekCols(weekNo, weekEvery).filter(i => i >= c0 && i < c1)
+  /** Columns from a numbered week to the next one shown (a term's last numbers may sit closer to the next term's Week 1). */
+  const weekRoom = new Map(shownCols.map((i, k) => [i, Math.max(1, Math.min(weekEvery, (shownCols[k + 1] ?? c1) - i))] as const))
+  // One form for the whole row (the widest number and the narrowest room decide), so it never reads Week 9 next to W 10.
+  const weekLevel = levelForAll([weekForms(Math.max(1, ...weekNo.map(n => n ?? 0)))], [trackW / WC * Math.min(weekEvery, ...Array.from(weekRoom.values())) - 6], t => textWidth(t, fontPx))
+  // Month names: in Year view one never sits within MONTH_GAP columns of the one before, so short months do not overlap.
+  const monthCols = monthLabelCols(weeks.map(w => w.monday), c0, c1, yearView ? MONTH_GAP : 1)
   /** The year header: spring and fall, months, the week numbers (the Monday's date on hover), and the level tests. */
   const header = (
     <div className="absolute inset-0 overflow-hidden" style={{ marginRight: TRACK_PAD }}>
       {c0 === 0 && <span className="absolute top-1 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink whitespace-nowrap" style={{ left: 2 }}>{ko ? '봄 학기' : 'Spring'}{assumed.spring && <span className="font-normal text-ink-3"> · {ko ? '날짜 가정*' : 'dates assumed*'}</span>}</span>}
       {springCols >= c0 && springCols < c1 && <span className="absolute top-1 text-[length:calc(11.5px*var(--ts))] font-semibold text-ink whitespace-nowrap" style={{ left: `calc(${pos(springCols)} + 4px)` }}>{ko ? '가을 학기' : 'Fall'}{assumed.fall && <span className="font-normal text-ink-3"> · {ko ? '날짜 가정*' : 'dates assumed*'}</span>}</span>}
-      {weeks.map((w, i) => i >= c0 && i < c1 && (i === c0 || w.monday.slice(5, 7) !== weeks[i - 1].monday.slice(5, 7)) && <span key={'m' + i} className="absolute top-[20px] text-[length:calc(11px*var(--ts))] text-ink-3 whitespace-nowrap" style={{ left: `calc(${pos(i)} + 2px)` }}>{fmtMonth(w.monday)}</span>)}
+      {monthCols.map(i => <span key={'m' + i} className={`absolute top-[20px] text-[length:calc(11px*var(--ts))] text-ink-3 whitespace-nowrap ${yearView ? 'pl-[3px] border-l border-rule' : ''}`} style={{ left: yearView ? pos(i) : `calc(${pos(i)} + 2px)` }}>{fmtMonth(weeks[i].monday)}</span>)}
       {weeks.slice(c0, c1).map((w, j) => {
         const i = c0 + j, n = weekNo[i], off = n === null ? hol[GRADES[0]]?.names.get(i + 1) : undefined
-        return <span key={'w' + i} title={`${fmtDay(w.monday)}${off ? ` · ${off}` : ''}`} className={`absolute top-[36px] px-0.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight whitespace-nowrap overflow-hidden tabular-nums ${zoom === 'year' ? '' : 'border-l border-rule/60'}`} style={{ left: pos(i), width: colWidth }}>{n === null ? '' : weekForms(n)[weekLevel]}</span>
+        if (yearView && !weekRoom.has(i)) return null
+        return <span key={'w' + i} title={`${fmtDay(w.monday)}${off ? ` · ${off}` : ''}`} className={`absolute top-[36px] px-0.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight whitespace-nowrap overflow-hidden tabular-nums ${yearView ? '' : 'border-l border-rule/60'}`} style={{ left: pos(i), width: yearView ? `${((weekRoom.get(i) ?? 1) / WC) * 100}%` : colWidth }}>{n === null ? '' : weekForms(n)[weekLevel]}</span>
       })}
       {pins.filter(pn => inWin(pn.col)).map(pn => <span key={pn.label} className="absolute bottom-1 -translate-x-1/2 text-[length:calc(11px*var(--ts))] font-semibold text-ink whitespace-nowrap" style={{ left: pos(pn.col) }} title={`${pn.label} · ${fmtDay(pn.date)}`}>{pn.label}</span>)}
     </div>
@@ -671,13 +706,11 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       </div>
 
       <div className="flex gap-3 items-start">
-        <PlanSidebar p={p} cls={cls} year={theYear} grade={sbGrade} onGrade={pickSbGrade} canEdit={canEdit} ko={ko} me={currentTeacher?.id || ''} fail={fail} />
+        <PlanSidebar p={p} cls={cls} year={theYear} grade={sbGrade} onGrade={pickSbGrade} canEdit={canEdit} ko={ko} me={currentTeacher?.id || ''} fail={fail} anchors={drift.anchors} />
         {/* One table: a section per grade, a line per subject with its books across the year */}
         <section ref={tableRef} className="flex-1 min-w-0 border border-rule rounded bg-surface overflow-x-auto">
           {!drift.live ? <Loading rows={5} /> : <div className="min-w-[860px]" role="table" aria-label={ko ? `${cls} 학급 계획` : `${cls} class plan`}>
             <div role="row" className="grid border-b border-rule bg-paper text-[length:calc(11.5px*var(--ts))] text-ink-3" style={{ gridTemplateColumns: COLS }}>
-              <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? '학년' : 'Gr'}</div>
-              <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? '과목' : 'Subject'}</div>
               <div role="columnheader" className="px-2 pb-1.5 self-end">{ko ? `${theYear} 교재` : `${theYear} books`}</div>
               <div role="columnheader" className="relative h-[72px]">{header}</div>
             </div>
@@ -689,14 +722,13 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
               return (
                 <Fragment key={g}>
                   <div role="row" className="grid border-b border-rule border-t border-t-rule-2 bg-paper/60" style={{ gridTemplateColumns: COLS, height: headH }}>
-                    <div role="cell" className="px-1 flex items-center">
+                    <div role="cell" className="px-1 flex items-center gap-1 min-w-0">
                       <button onClick={() => toggleGrade(g)} aria-expanded={isOpen} aria-label={ko ? `${g}학년 ${isOpen ? '접기' : '펴기'}` : `${isOpen ? 'Fold' : 'Open'} Grade ${g}`}
-                        className="px-1 rounded font-display text-[length:calc(17px*var(--ts))] text-ink-2 hover:text-ink whitespace-nowrap">G{g} <span className="text-[length:calc(12px*var(--ts))]">{isOpen ? '▾' : '▸'}</span></button>
-                    </div>
-                    <div role="cell" className="px-2 flex items-center min-w-0 text-[length:calc(12px*var(--ts))]" style={{ gridColumn: 'span 2' }}>
-                      {gPls.length
-                        ? <span className="truncate text-ink-2" title={gPls.map(labelOf).join(' · ')}>{gPls.map(labelOf).join(' · ')}</span>
-                        : <span className="text-ink-3">{ko ? '아직 교재가 없습니다' : 'No books yet'}</span>}
+                        className="shrink-0 px-1 rounded font-display text-[length:calc(17px*var(--ts))] text-ink-2 hover:text-ink whitespace-nowrap">G{g} <span className="text-[length:calc(12px*var(--ts))]">{isOpen ? '▾' : '▸'}</span></button>
+                      {/* Folded, the grade names its books (an open grade shows them on its lines). */}
+                      {!gPls.length
+                        ? <span className="text-[length:calc(12px*var(--ts))] text-ink-3 truncate">{ko ? '아직 교재가 없습니다' : 'No books yet'}</span>
+                        : !isOpen && <span className="min-w-0 truncate text-[length:calc(11.5px*var(--ts))] text-ink-3" title={gPls.map(labelOf).join(' · ')}>{gPls.map(labelOf).join(' · ')}</span>}
                     </div>
                     <div role="cell" className="relative">
                       <div className="absolute inset-0 overflow-hidden" style={{ marginRight: TRACK_PAD }}>
@@ -707,10 +739,12 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
                   </div>
                   {isOpen && gRows.map(r => (
                     <Fragment key={r.key}>
-                    <div role="row" className="grid border-b border-rule" style={{ gridTemplateColumns: COLS, height: tall(r) ? TALL_ROW : hasAim(r) ? 50 : 40 }}>
-                      <div role="cell" />
-                      <div role="cell" className="px-2 flex items-center text-[length:calc(12px*var(--ts))] text-ink-2">{ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</div>
-                      <div role="cell" className="px-2 flex items-center min-w-0">{names(r)}</div>
+                    <div role="row" className="grid border-b border-rule" style={{ gridTemplateColumns: COLS, minHeight: tall(r) ? TALL_ROW : hasAim(r) ? 58 : 48 }}>
+                      {/* One label column: the subject as a small heading over the line's books. */}
+                      <div role="cell" className="px-2 py-1 flex flex-col justify-center min-w-0">
+                        <span className="px-1.5 text-[length:calc(10.5px*var(--ts))] uppercase tracking-wide text-ink-3 leading-tight">{ko ? STRAND_LABEL[r.strand].ko : STRAND_LABEL[r.strand].en}</span>
+                        {names(r)}
+                      </div>
                       <div role="cell" className="relative">{lane(r)}</div>
                     </div>
                     {othersRows(r)}
@@ -743,7 +777,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       </div>
 
       <p className="shrink-0 text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-relaxed max-w-[75ch]">
-        {ko ? '같은 줄의 교재는 앞 교재가 끝나는 곳에서 이어집니다. 점선 테두리 = 제안 길이 · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주와 교재 시작 전 주 · 빨간 빗금 = 학기 넘침 · 세로 점선 = 레벨 테스트 · 굵은 점선 = 목표일.' : 'Books on one line follow on: each starts where the one before it ends. Dashed outline = a book’s suggested length. Striped = review weeks. Grey hatching = holiday weeks, and weeks before the curriculum starts (Settings); red = past the book’s term. Vertical dashes = level tests, tagged with the unit each book is on; a heavier dashed line = a book’s aim date.'}
+        {ko ? '같은 줄의 교재는 앞 교재가 끝나는 곳에서 이어집니다. 끄는 동안 점선 테두리 = 제안 길이 · 한 해 보기에서 파닉스는 단원군별로, 봄·가을 보기에서는 패턴별로 · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주와 교재 시작 전 주 · 빨간 빗금 = 학기 넘침 · 세로 점선 = 레벨 테스트 · 굵은 점선 = 목표일.' : 'Books on one line follow on: each starts where the one before it ends. While you drag a book, a dashed outline shows its suggested length. In Year view phonics is drawn by section (Spring or Fall shows every pattern). Striped = review weeks. Grey hatching = holiday weeks, and weeks before the curriculum starts (Settings); red = past the book’s term. Vertical dashes = level tests, tagged with the unit each book is on; a heavier dashed line = a book’s aim date.'}
         {canEdit
           ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 단원을 끌면 그 단원만 옮겨집니다. 단원을 누르면 자세한 내용과 복습 주를 볼 수 있습니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. Drag a unit to move just that unit. Click a unit to see its details and add a review week after it; click a review block to change or remove it.')
           : (ko ? ' 이 반의 담임 선생님과 관리자만 바꿀 수 있습니다.' : ' Only this class’s teacher, admin and head teachers change this plan.')}

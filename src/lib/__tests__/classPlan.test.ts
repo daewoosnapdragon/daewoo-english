@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { defaultPlanningYear, followOnStarts, insertInBookOrder, othersOnBook, parseParts, zoomWindow } from '../classPlan'
+import { defaultPlanningYear, followOnStarts, hasSections, insertInBookOrder, monthLabelCols, othersOnBook, parseParts, sectionRuns, sparseWeekCols, zoomWindow } from '../classPlan'
 
 const sem = (academic_year: string, type: string, start_date: string | null) => ({ academic_year, type, start_date, end_date: start_date })
 const yw = { spring: Array.from({ length: 20 }, (_, i) => ({ n: i + 1, monday: '', friday: '' })), fall: Array.from({ length: 20 }, (_, i) => ({ n: i + 1, monday: '', friday: '' })) }
@@ -51,10 +51,20 @@ describe('parseParts', () => {
 
 describe('othersOnBook', () => {
   const pl = (id: string, english_class: string, grade: number, book_id = 'b', academic_year = '2027-2028') => ({ id, english_class, grade, book_id, academic_year, is_master: true } as any)
-  it('lists other classes and grades on the same book and year, by class then grade, at most 6', () => {
+  it('lists other classes on the same book and year, by class then grade', () => {
     const me = pl('m', 'Snapdragon', 2)
     const all = [me, pl('x', 'Rose', 1), pl('y', 'Daisy', 3), pl('z', 'Daisy', 2), pl('w', 'Lily', 2, 'other'), pl('v', 'Iris', 2, 'b', '2026-2027')]
     expect(othersOnBook(all, me).map(x => x.id)).toEqual(['z', 'y', 'x'])
+  })
+  it('leaves out the same class in other grades (they are on the screen already)', () => {
+    const me = pl('m', 'Snapdragon', 2)
+    const all = [me, pl('s1', 'Snapdragon', 1), pl('s3', 'Snapdragon', 3), pl('d', 'Daisy', 2)]
+    expect(othersOnBook(all, me).map(x => x.id)).toEqual(['d'])
+  })
+  it('stops at 6', () => {
+    const me = pl('m', 'Snapdragon', 2)
+    const all = [me, ...['A', 'B', 'C', 'D', 'E', 'F', 'G'].map(c => pl(c, c, 2))]
+    expect(othersOnBook(all, me).map(x => x.id)).toEqual(['A', 'B', 'C', 'D', 'E', 'F'])
   })
 })
 
@@ -63,5 +73,40 @@ describe('zoomWindow', () => {
     expect(zoomWindow('year', 20, 40)).toEqual({ c0: 0, c1: 40 })
     expect(zoomWindow('spring', 20, 40)).toEqual({ c0: 0, c1: 20 })
     expect(zoomWindow('fall', 20, 40)).toEqual({ c0: 20, c1: 40 })
+  })
+})
+
+describe('sectionRuns', () => {
+  it('runs consecutive units of one section together; units outside a section stand alone', () => {
+    expect(sectionRuns(['Short Vowels', 'Short Vowels', 'Digraphs', 'other', 'other', 'Digraphs', 'Digraphs'])).toEqual([
+      { key: 'Short Vowels', from: 0, to: 1 }, { key: 'Digraphs', from: 2, to: 2 }, { key: null, from: 3, to: 3 }, { key: null, from: 4, to: 4 }, { key: 'Digraphs', from: 5, to: 6 },
+    ])
+    expect(sectionRuns([])).toEqual([])
+  })
+  it('says a book has sections only when two units in a row share one', () => {
+    expect(hasSections(['Short Vowels', 'Short Vowels'])).toBe(true)
+    expect(hasSections(['other', 'other', 'other'])).toBe(false)
+    expect(hasSections(['Week 1', 'Week 2', 'Week 3'])).toBe(false)
+  })
+})
+
+describe('monthLabelCols', () => {
+  const mondays = ['2027-03-01', '2027-03-08', '2027-03-15', '2027-03-22', '2027-03-29', '2027-04-05', '2027-04-12', '2027-08-30', '2027-09-06', '2027-09-13']
+  it('names the first column and each new month', () => {
+    expect(monthLabelCols(mondays, 0, mondays.length, 1)).toEqual([0, 5, 7, 8])
+  })
+  it('skips a month that would sit within minGap columns of the one before', () => {
+    expect(monthLabelCols(mondays, 0, mondays.length, 3)).toEqual([0, 5, 8])
+  })
+  it('stays inside the window', () => {
+    expect(monthLabelCols(mondays, 6, 9, 1)).toEqual([6, 7, 8])
+  })
+})
+
+describe('sparseWeekCols', () => {
+  it('keeps Week 1, 5, 9... of each term and no unnumbered week', () => {
+    const weekNo = [1, 2, 3, 4, null, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5]
+    expect(sparseWeekCols(weekNo, 4)).toEqual([0, 5, 9, 10, 14])
+    expect(sparseWeekCols(weekNo, 1)).toEqual([0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
   })
 })
