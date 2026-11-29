@@ -6,3 +6,6 @@ tsconfig.tsbuildinfo
 .env*.local
 /.next-*/
 __pycache__/
+
+# Brainstorming mockups (local only)
+.superpowers/
