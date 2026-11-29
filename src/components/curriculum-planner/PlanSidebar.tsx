@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { GRADES } from '@/types'
 import { bookName, bookTone, colorHex, splitUnitTitle, type CurriculumUnit } from '@/lib/curriculumCore'
 import { TERM_LABEL, groupByModule, masterRows, sectionKey, type Term } from '@/lib/curriculumPacing'
@@ -36,6 +36,8 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
   const [untick, setUntick] = useState<Set<string>>(new Set())    // units on the plan, unticked to take off
   const [closed, setClosed] = useState<Set<string>>(new Set())   // placements folded; open by default
   const [modOpen, setModOpen] = useState<Record<string, boolean>>({})   // modules folded or opened by hand, by `${placement}|${module}`; otherwise the default below
+  // The module each book opens on, worked out once per class, grade, year and anchor, so adding units does not move it.
+  const defaultOpen = useRef(new Map<string, string>())
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(false)
   const [target, setTarget] = useState<{ cls: string; grade: number; year: string } | null>(null)   // where the open form saves, fixed when it opened
@@ -140,9 +142,11 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
           const groups = grouped ? groupByModule(us) : []
           // "Module 7 · The Big Outdoors" where the units' summaries name the module.
           const names = new Map(moduleGroups(us.map(u => ({ title: u.title, summary: u.summary || '' }))).filter(g => g.label !== g.key).map(g => [g.key, g.label.slice(g.key.length).replace(/^\s*·\s*/, '')] as const))
-          // Open unless folded by hand: the module the class is in, else the first with units not on the plan.
+          // Open unless folded by hand: the module the class is in, else the first with units not on the plan, else the first.
           const anchorUnit = anchors?.get(pl.id)?.unitId
-          const openByDefault = (groups.find(g => !!anchorUnit && g.units.some(u => u.id === anchorUnit)) ?? groups.find(g => g.units.some(u => !have.has(u.id))))?.key
+          const dk = `${cls}|${grade}|${year}|${pl.id}|${anchorUnit || ''}`
+          if (groups.length && !defaultOpen.current.has(dk)) defaultOpen.current.set(dk, (groups.find(g => !!anchorUnit && g.units.some(u => u.id === anchorUnit)) ?? groups.find(g => g.units.some(u => !have.has(u.id))) ?? groups[0]).key)
+          const openByDefault = defaultOpen.current.get(dk)
           return (
             <div key={pl.id} className="border-b border-rule last:border-b-0" style={{ borderLeft: `4px solid ${colorHex(se?.color || 'slate')}` }}>
               <button onClick={() => fold(pl.id)} aria-expanded={open} className="w-full flex items-center gap-1.5 px-2 py-1.5 text-left hover:bg-paper">
@@ -178,7 +182,7 @@ export default function PlanSidebar({ p, cls, year, grade, onGrade, canEdit, ko,
       </div>
       {canEdit && (
         <div className="border-t border-rule p-2 flex flex-col gap-2">
-          {pls.length > 0 && !count && !offCount && <p className="m-0 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '단원에 체크하면 계획에 추가하는 버튼이 나타납니다.' : 'Tick units to add them; the Add button appears once something is ticked.'}</p>}
+          {pls.length > 0 && !count && !offCount && <p className="m-0 text-[length:calc(11.5px*var(--ts))] text-ink-3">{ko ? '단원에 체크하면 계획에 추가하고, 체크를 풀면 계획에서 뺍니다.' : 'Tick units to add them, untick to take them off.'}</p>}
           {pls.length > 0 && (count > 0 || offCount > 0) && (
             <button onClick={save} disabled={(!count && !offCount) || busy} className="h-8 px-2.5 rounded bg-ink text-paper text-[length:calc(12.5px*var(--ts))] disabled:opacity-40 inline-flex items-center justify-center gap-1.5">
               {busy && <Loader2 size={13} className="animate-spin" />}

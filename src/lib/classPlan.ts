@@ -81,13 +81,19 @@ export function sectionRuns(keys: string[]): { key: string | null; from: number;
 /** Whether a book's units fall into sections: at least two units in a row share one (Science of Reading's Short Vowels, Digraphs...). */
 export const hasSections = (keys: string[]) => sectionRuns(keys).some(r => r.key !== null && r.to > r.from)
 
-/** The header columns (0-based, inside c0..c1) that get a month name: the window's first column and each column where a new month starts,
- *  skipping one that would sit within `minGap` columns of the month name before it (so two names never overlap). */
-export function monthLabelCols(mondays: string[], c0: number, c1: number, minGap: number): number[] {
+/** The header columns (0-based, inside c0..c1) that get a month name: the window's first column, each column where a new month starts, and every
+ *  column in `always` (the first week of the fall term: the year's weeks jump there). When a new month starts within `minGap` columns of the name
+ *  before it, it takes that name's place, so a name never sits over weeks of a later month; a name in `always` is never replaced. */
+export function monthLabelCols(mondays: string[], c0: number, c1: number, minGap: number, always: number[] = []): number[] {
+  const keep = new Set(always)
   const out: number[] = []
   for (let i = c0; i < Math.min(c1, mondays.length); i++) {
-    if (i > c0 && mondays[i].slice(5, 7) === mondays[i - 1].slice(5, 7)) continue
-    if (out.length && i - out[out.length - 1] < minGap) continue
+    if (i > c0 && !keep.has(i) && mondays[i].slice(5, 7) === mondays[i - 1].slice(5, 7)) continue
+    const prev = out[out.length - 1]
+    if (prev !== undefined && i - prev < minGap) {
+      if (keep.has(prev) && !keep.has(i)) continue
+      out.pop()
+    }
     out.push(i)
   }
   return out

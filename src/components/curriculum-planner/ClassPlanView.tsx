@@ -31,6 +31,8 @@ import { ChevronLeft, ChevronRight, Loader2, RotateCcw, Trash2 } from 'lucide-re
 // stretch it (units share the time evenly), the line after a unit to lengthen
 // it (the rest move along), or a unit to move just that unit; everyone else
 // sees it read-only. Books are assigned on Books by class.
+// In Year view a phonics book is drawn a bar per section: the line after a section
+// stretches the whole section evenly, so its units may become half weeks.
 // Drags move in whole weeks (Into Reading stories may stay in half weeks), and
 // the header counts Week 1, 2… per term. Each book is drawn from where the
 // class is (its latest unit in Lesson Plans, or a We're on this now tap): drawn
@@ -655,12 +657,13 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
   const yearView = zoom === 'year'
   const weekEvery = yearView ? YEAR_WEEK_EVERY : 1
   const shownCols = sparseWeekCols(weekNo, weekEvery).filter(i => i >= c0 && i < c1)
-  /** Columns from a numbered week to the next one shown (a term's last numbers may sit closer to the next term's Week 1). */
+  /** Columns from a numbered week to the next one shown: a term's last number, closer to the next term's Week 1, is clipped there. */
   const weekRoom = new Map(shownCols.map((i, k) => [i, Math.max(1, Math.min(weekEvery, (shownCols[k + 1] ?? c1) - i))] as const))
-  // One form for the whole row (the widest number and the narrowest room decide), so it never reads Week 9 next to W 10.
-  const weekLevel = levelForAll([weekForms(Math.max(1, ...weekNo.map(n => n ?? 0)))], [trackW / WC * Math.min(weekEvery, ...Array.from(weekRoom.values())) - 6], t => textWidth(t, fontPx))
-  // Month names: in Year view one never sits within MONTH_GAP columns of the one before, so short months do not overlap.
-  const monthCols = monthLabelCols(weeks.map(w => w.monday), c0, c1, yearView ? MONTH_GAP : 1)
+  // One form for the whole row (the widest number in the usual spacing decides), so it never reads Week 9 next to W 10.
+  const weekLevel = levelForAll([weekForms(Math.max(1, ...weekNo.map(n => n ?? 0)))], [trackW / WC * weekEvery - 6], t => textWidth(t, fontPx))
+  // Month names: in Year view a new month within MONTH_GAP columns takes the place of the name before it, so names never overlap
+  // nor sit over a later month's weeks; fall's first week is always named (the weeks jump there).
+  const monthCols = monthLabelCols(weeks.map(w => w.monday), c0, c1, yearView ? MONTH_GAP : 1, [springCols])
   /** The year header: spring and fall, months, the week numbers (the Monday's date on hover), and the level tests. */
   const header = (
     <div className="absolute inset-0 overflow-hidden" style={{ marginRight: TRACK_PAD }}>
@@ -669,8 +672,13 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       {monthCols.map(i => <span key={'m' + i} className={`absolute top-[20px] text-[length:calc(11px*var(--ts))] text-ink-3 whitespace-nowrap ${yearView ? 'pl-[3px] border-l border-rule' : ''}`} style={{ left: yearView ? pos(i) : `calc(${pos(i)} + 2px)` }}>{fmtMonth(weeks[i].monday)}</span>)}
       {weeks.slice(c0, c1).map((w, j) => {
         const i = c0 + j, n = weekNo[i], off = n === null ? hol[GRADES[0]]?.names.get(i + 1) : undefined
-        if (yearView && !weekRoom.has(i)) return null
-        return <span key={'w' + i} title={`${fmtDay(w.monday)}${off ? ` · ${off}` : ''}`} className={`absolute top-[36px] px-0.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight whitespace-nowrap overflow-hidden tabular-nums ${yearView ? '' : 'border-l border-rule/60'}`} style={{ left: pos(i), width: yearView ? `${((weekRoom.get(i) ?? 1) / WC) * 100}%` : colWidth }}>{n === null ? '' : weekForms(n)[weekLevel]}</span>
+        const when = `${fmtDay(w.monday)}${off ? ` · ${off}` : ''}`
+        // Year view: every week keeps its Monday on hover (an empty hit area); the numbers drawn over them let the pointer through.
+        if (yearView) return <Fragment key={'w' + i}>
+          <span title={when} className="absolute top-[36px] h-[16px]" style={{ left: pos(i), width: colWidth }} />
+          {weekRoom.has(i) && <span className="absolute top-[36px] px-0.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight whitespace-nowrap overflow-hidden tabular-nums pointer-events-none" style={{ left: pos(i), width: `${((weekRoom.get(i) ?? 1) / WC) * 100}%` }}>{n === null ? '' : weekForms(n)[weekLevel]}</span>}
+        </Fragment>
+        return <span key={'w' + i} title={when} className="absolute top-[36px] px-0.5 text-[length:calc(11px*var(--ts))] text-ink-3 leading-tight whitespace-nowrap overflow-hidden tabular-nums border-l border-rule/60" style={{ left: pos(i), width: colWidth }}>{n === null ? '' : weekForms(n)[weekLevel]}</span>
       })}
       {pins.filter(pn => inWin(pn.col)).map(pn => <span key={pn.label} className="absolute bottom-1 -translate-x-1/2 text-[length:calc(11px*var(--ts))] font-semibold text-ink whitespace-nowrap" style={{ left: pos(pn.col) }} title={`${pn.label} · ${fmtDay(pn.date)}`}>{pn.label}</span>)}
     </div>
@@ -779,7 +787,7 @@ export default function ClassPlanView({ year, onYear }: { year: string; onYear: 
       <p className="shrink-0 text-[length:calc(11.5px*var(--ts))] text-ink-3 leading-relaxed max-w-[75ch]">
         {ko ? '같은 줄의 교재는 앞 교재가 끝나는 곳에서 이어집니다. 끄는 동안 점선 테두리 = 제안 길이 · 한 해 보기에서 파닉스는 단원군별로, 봄·가을 보기에서는 패턴별로 · 줄무늬 = 복습 주 · 회색 빗금 = 휴일 주와 교재 시작 전 주 · 빨간 빗금 = 학기 넘침 · 세로 점선 = 레벨 테스트 · 굵은 점선 = 목표일.' : 'Books on one line follow on: each starts where the one before it ends. While you drag a book, a dashed outline shows its suggested length. In Year view phonics is drawn by section (Spring or Fall shows every pattern). Striped = review weeks. Grey hatching = holiday weeks, and weeks before the curriculum starts (Settings); red = past the book’s term. Vertical dashes = level tests, tagged with the unit each book is on; a heavier dashed line = a book’s aim date.'}
         {canEdit
-          ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 단원을 끌면 그 단원만 옮겨집니다. 단원을 누르면 자세한 내용과 복습 주를 볼 수 있습니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. Drag a unit to move just that unit. Click a unit to see its details and add a review week after it; click a review block to change or remove it.')
+          ? (ko ? ' 책 끝을 끌어 길이를, 단원 끝 선을 끌어 그 단원만 늘리거나 줄입니다(뒤 단원은 함께 이동). 한 해 보기에서 파닉스 단원군 끝 선을 끌면 그 단원군 전체가 고르게 늘거나 줄어듭니다(단원이 반 주가 될 수 있음). 단원을 끌면 그 단원만 옮겨집니다. 단원을 누르면 자세한 내용과 복습 주를 볼 수 있습니다.' : ' Drag a book’s end to stretch it, or the line after a unit to lengthen just that unit; the units after it move along. In Year view, the line after a phonics section stretches the whole section evenly (its units may become half weeks). Drag a unit to move just that unit. Click a unit to see its details and add a review week after it; click a review block to change or remove it.')
           : (ko ? ' 이 반의 담임 선생님과 관리자만 바꿀 수 있습니다.' : ' Only this class’s teacher, admin and head teachers change this plan.')}
       </p>
 

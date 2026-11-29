@@ -95,8 +95,18 @@ describe('monthLabelCols', () => {
   it('names the first column and each new month', () => {
     expect(monthLabelCols(mondays, 0, mondays.length, 1)).toEqual([0, 5, 7, 8])
   })
-  it('skips a month that would sit within minGap columns of the one before', () => {
-    expect(monthLabelCols(mondays, 0, mondays.length, 3)).toEqual([0, 5, 8])
+  it('lets a new month take the place of a name within minGap columns before it (a year starting on Feb 28 reads Mar)', () => {
+    const feb = ['2028-02-28', '2028-03-06', '2028-03-13', '2028-03-20', '2028-03-27', '2028-04-03']
+    expect(monthLabelCols(feb, 0, feb.length, 3)).toEqual([1, 5])
+  })
+  it('always names the first week of fall, taking the place of spring\'s last name close before it', () => {
+    // Spring ends with two July weeks (cols 4-5); fall starts on Aug 23 (col 6), and September starts two columns later.
+    const seam = ['2027-06-07', '2027-06-14', '2027-06-21', '2027-06-28', '2027-07-05', '2027-07-12', '2027-08-23', '2027-08-30', '2027-09-06', '2027-09-13', '2027-09-20', '2027-09-27', '2027-10-04']
+    expect(monthLabelCols(seam, 0, seam.length, 3, [6])).toEqual([0, 6, 12])
+    // Even when fall starts in the month spring ended in, its first week is named.
+    expect(monthLabelCols(['2027-07-05', '2027-07-12', '2027-07-19', '2027-07-26', '2027-07-26'], 0, 5, 3, [4])).toEqual([0, 4])
+    // Without the gap every new month shows.
+    expect(monthLabelCols(seam, 0, seam.length, 1, [6])).toEqual([0, 4, 6, 8, 12])
   })
   it('stays inside the window', () => {
     expect(monthLabelCols(mondays, 6, 9, 1)).toEqual([6, 7, 8])
