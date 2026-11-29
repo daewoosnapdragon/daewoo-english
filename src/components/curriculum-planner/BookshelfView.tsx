@@ -146,7 +146,7 @@ export default function BookshelfView() {
           {/* ── The open book ── */}
           <main>
             {book ? (
-              <BookPanel key={book.id} book={book} series={seriesOf(book)} c={c} ko={ko} me={me} canManage={canManage} nameOf={nameOf} fail={fail} onDeleted={() => { pick(null); c.reload() }} />
+              <BookPanel key={book.id} book={book} series={seriesOf(book)} c={c} ko={ko} me={me} canManage={canManage || (!!me && book.created_by === me)} nameOf={nameOf} fail={fail} onDeleted={() => { pick(null); c.reload() }} />
             ) : (
               <div className="border border-dashed border-rule-2 rounded p-8 text-center">
                 <BookOpen size={22} className="mx-auto text-ink-3 mb-2" />
