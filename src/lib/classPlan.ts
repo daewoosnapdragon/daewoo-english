@@ -1,0 +1,67 @@
+import type { CurriculumUnit } from '@/lib/curriculumCore'
+import { viewShift, type CurriculumPlacement, type HolidayCounts, type SemesterLike, type Term, type YearWeeks } from '@/lib/curriculumPacing'
+
+// ─── Class plans: the pure parts of the one pacing screen ──────────────────
+// Which year opens, where follow-on books start, where added units go, how a
+// pasted list becomes parts, which other classes share a book, and how a zoom
+// maps to columns. See ClassPlansView.tsx.
+
+/** The year the screen opens on: the newest academic year with a semester start date, else the active year, else none. */
+export function defaultPlanningYear(semesters: SemesterLike[], activeYear: string | undefined): string {
+  const years = semesters.filter(s => s.start_date).map(s => s.academic_year).sort()
+  return years[years.length - 1] || activeYear || ''
+}
+
+/** Where each book starts, in year teaching weeks: at its term, or where the books before it end if they are still going. A book with no units spans 0 weeks; a pushed book may run past the year. */
+export function followOnStarts(line: { id: string; term: Term; created_at: string; span: number }[], yw: YearWeeks, hc: HolidayCounts): Map<string, number> {
+  const base = (b: { term: Term }) => viewShift(b.term, 'year', yw, hc)
+  const sorted = [...line].sort((a, b) => base(a) - base(b) || a.created_at.localeCompare(b.created_at))
+  const out = new Map<string, number>()
+  let end = 0
+  for (const b of sorted) {
+    const start = Math.max(base(b), end)
+    out.set(b.id, start)
+    end = start + Math.max(0, b.span)
+  }
+  return out
+}
+
+/** Every row of a class's order for a book once `adding` is placed: new units go at their place in the book, existing rows keep their order, all numbered 1..n. Rows with an `id` already exist. */
+export function insertInBookOrder(placed: { id: string; unit_id: string; sort_order: number }[], adding: CurriculumUnit[], bookUnits: CurriculumUnit[]): { id?: string; unit_id: string; sort_order: number }[] {
+  const pos = new Map(bookUnits.map(u => [u.id, u.sort_order]))
+  const at = (unitId: string) => pos.get(unitId) ?? Infinity
+  const rows: { id?: string; unit_id: string; sort_order: number }[] = [...placed].sort((a, b) => a.sort_order - b.sort_order)
+  const have = new Set(rows.map(r => r.unit_id))
+  for (const u of [...adding].sort((a, b) => a.sort_order - b.sort_order)) {
+    if (have.has(u.id)) continue
+    have.add(u.id)
+    const i = rows.findIndex(r => at(r.unit_id) > u.sort_order)
+    rows.splice(i < 0 ? rows.length : i, 0, { unit_id: u.id, sort_order: 0 })
+  }
+  return rows.map((r, i) => ({ ...r, sort_order: i + 1 }))
+}
+
+/** One part per line, trimmed, blanks dropped; a repeated name gets (2), (3)...; at most 60. */
+export function parseParts(text: string): string[] {
+  const seen = new Map<string, number>()
+  return text.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 60).map(l => {
+    const n = (seen.get(l) || 0) + 1
+    seen.set(l, n)
+    return n === 1 ? l : `${l} (${n})`
+  })
+}
+
+/** Other classes and grades on the same book in the same year (master plans only), by class then grade, at most 6. */
+export function othersOnBook(all: CurriculumPlacement[], pl: CurriculumPlacement): CurriculumPlacement[] {
+  return all
+    .filter(p => p.is_master && p.book_id === pl.book_id && p.academic_year === pl.academic_year && !(p.english_class === pl.english_class && p.grade === pl.grade))
+    .sort((a, b) => a.english_class.localeCompare(b.english_class) || a.grade - b.grade)
+    .slice(0, 6)
+}
+
+/** The columns a zoom shows: the whole year, or the spring or fall half of `n` columns where spring takes the first `springCols`. */
+export function zoomWindow(view: 'year' | 'spring' | 'fall', springCols: number, n: number): { c0: number; c1: number } {
+  if (view === 'spring') return { c0: 0, c1: springCols }
+  if (view === 'fall') return { c0: springCols, c1: n }
+  return { c0: 0, c1: n }
+}
