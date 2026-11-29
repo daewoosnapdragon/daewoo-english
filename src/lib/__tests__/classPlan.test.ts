@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { defaultPlanningYear, followOnStarts, hasSections, insertInBookOrder, monthLabelCols, othersOnBook, parseParts, sectionRuns, sparseWeekCols, zoomWindow } from '../classPlan'
+import { defaultPlanningYear, followOnStarts, hasSections, insertInBookOrder, lineRoom, monthLabelCols, othersOnBook, parseParts, sectionRuns, sparseWeekCols, zoomWindow } from '../classPlan'
 
 const sem = (academic_year: string, type: string, start_date: string | null) => ({ academic_year, type, start_date, end_date: start_date })
 const yw = { spring: Array.from({ length: 20 }, (_, i) => ({ n: i + 1, monday: '', friday: '' })), fall: Array.from({ length: 20 }, (_, i) => ({ n: i + 1, monday: '', friday: '' })) }
@@ -118,5 +118,25 @@ describe('sparseWeekCols', () => {
     const weekNo = [1, 2, 3, 4, null, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5]
     expect(sparseWeekCols(weekNo, 4)).toEqual([0, 5, 9, 10, 14])
     expect(sparseWeekCols(weekNo, 1)).toEqual([0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+  })
+})
+
+describe('lineRoom (the term end is a hard stop)', () => {
+  it('a book alone: the weeks left before its term ends', () => expect(lineRoom([{ start: 0, end: 10, termEnd: 14 }], 0)).toBe(4))
+  it('a gap before the next book absorbs growth first', () => {
+    expect(lineRoom([{ start: 0, end: 10, termEnd: 20 }, { start: 13, end: 18, termEnd: 19 }], 0)).toBe(4)
+  })
+  it('a later tight book limits', () => {
+    expect(lineRoom([{ start: 0, end: 10, termEnd: 20 }, { start: 10, end: 18, termEnd: 19 }], 0)).toBe(1)
+  })
+  it('cut books are skipped', () => {
+    expect(lineRoom([{ start: 0, end: 10, termEnd: 20 }, { start: 10, end: 10, termEnd: 10, cut: true }, { start: 12, end: 15, termEnd: 16 }], 0)).toBe(3)
+  })
+  it('a book already past its term end: negative', () => {
+    expect(lineRoom([{ start: 0, end: 16, termEnd: 14 }], 0)).toBe(-2)
+    expect(lineRoom([{ start: 0, end: 10, termEnd: 20 }, { start: 10, end: 18, termEnd: 17 }], 0)).toBe(-1)
+  })
+  it('only books from this one on count', () => {
+    expect(lineRoom([{ start: 0, end: 10, termEnd: 9 }, { start: 10, end: 12, termEnd: 20 }], 1)).toBe(8)
   })
 })

@@ -342,3 +342,12 @@ describe('whole-week steps', () => {
     expect(spreadEvenly(2, 3, 1, [2, 2, 2])).toEqual([1, 1, 1])
   })
 })
+
+import { withinRoom } from '../yearPlan'
+describe('withinRoom (the term end is a hard stop)', () => {
+  const grow = (w: number[]) => (d: number) => [w[0] + d, ...w.slice(1)]
+  it('lets a move through when it fits', () => expect(withinRoom(grow([2, 2]), 2, [2, 2], 3)).toEqual([4, 2]))
+  it('takes the move back to what fits', () => expect(withinRoom(grow([2, 2]), 5, [2, 2], 2)).toEqual([4, 2]))
+  it('no room: nothing grows', () => expect(withinRoom(grow([2, 2]), 3, [2, 2], 0)).toEqual([2, 2]))
+  it('a book already past the end may still shrink', () => expect(withinRoom(grow([2, 2]), -1, [2, 2], -3)).toEqual([1, 2]))
+})

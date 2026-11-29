@@ -103,3 +103,19 @@ export function monthLabelCols(mondays: string[], c0: number, c1: number, minGap
 export function sparseWeekCols(weekNo: (number | null)[], every: number): number[] {
   return weekNo.flatMap((n, i) => n !== null && (n - 1) % Math.max(1, every) === 0 ? [i] : [])
 }
+
+/** The term end is a hard stop: how many weeks book `index` of a line (books in drawn order) can still grow before it, or a book after it, runs past its own
+ *  term's end (`termEnd`; Infinity when it has none). A gap before a later book absorbs that much growth first; cut books are skipped. Negative when one is already over. */
+export function lineRoom(books: { start: number; end: number; termEnd: number; cut?: boolean }[], index: number): number {
+  const me = books[index]
+  if (!me) return Infinity
+  let room = me.termEnd - me.end, gaps = 0, prevEnd = me.end
+  for (let j = index + 1; j < books.length; j++) {
+    const b = books[j]
+    if (b.cut) continue
+    gaps += Math.max(0, b.start - prevEnd)
+    room = Math.min(room, b.termEnd - b.end + gaps)
+    prevEnd = b.end
+  }
+  return room
+}

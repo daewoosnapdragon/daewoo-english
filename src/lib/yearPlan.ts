@@ -257,3 +257,11 @@ export function levelForAll(labelSets: string[][], rooms: number[], width: (t: s
   labelSets.forEach((ls, i) => { const k = ls.findIndex(t => width(t) <= rooms[i]); level = Math.max(level, k < 0 ? ls.length - 1 : k) })
   return level
 }
+
+/** The term end is a hard stop: of the moves from `d` back towards none, the first whose lengths grow the book by no more than `room` weeks (`make(0)` when none does). A shorter book always fits. */
+export function withinRoom(make: (d: number) => number[], d: number, base: number[], room: number): number[] {
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
+  const b = sum(base), cap = Math.max(0, room) + 1e-9
+  for (let x = Math.round(d); x !== 0; x += x > 0 ? -1 : 1) { const n = make(x); if (sum(n) - b <= cap) return n }
+  return make(0)
+}
