@@ -23,7 +23,7 @@ export interface CatalogueEntry { key: string; version: string; book: CatalogueB
 /** What the page reads from the database to plan an update. */
 export interface UpdateDb {
   series: { id: string; name: string }[]
-  books: { id: string; series_id: string; level_number: string; catalogue_version?: string | null; status?: string }[]
+  books: { id: string; series_id: string; level_number: string; title?: string | null; catalogue_version?: string | null; status?: string }[]
   units: { id: string; book_id: string; title: string }[]
   placements: { id: string; book_id: string; english_class: string; grade: number; academic_year: string; term: string; is_master: boolean }[]
   pacing: { placement_id: string; unit_id: string; owner: string }[]
@@ -107,7 +107,11 @@ export function planBook(entry: CatalogueEntry, db: UpdateDb): BookPlan {
   const series = db.series.find(s => s.name.toLowerCase() === book.series.toLowerCase())
   if (!series) return empty
   const inSeries = db.books.filter(b => b.series_id === series.id)
-  const target = inSeries.find(b => b.level_number.toLowerCase() === book.level.toLowerCase())
+  // A novel has no level: it is found by its title, never by another empty-level book of the series.
+  const norm = (x?: string | null) => (x || '').trim().toLowerCase()
+  const target = book.level === ''
+    ? inSeries.find(b => b.level_number === '' && !!norm(book.title) && norm(b.title) === norm(book.title))
+    : inSeries.find(b => b.level_number.toLowerCase() === book.level.toLowerCase())
   const absorbIds = inSeries.filter(b => b !== target && (book.absorbs || []).some(l => l.toLowerCase() === b.level_number.toLowerCase())).map(b => b.id)
   if (!target && !absorbIds.length) return empty
   const ids = [target?.id, ...absorbIds].filter((x): x is string => !!x)

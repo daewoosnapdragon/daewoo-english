@@ -1,0 +1,807 @@
+{
+  "series": "Novel study",
+  "level": "",
+  "title": "A Wolf Called Wander",
+  "strand": "reading",
+  "color": "plum",
+  "kind": "sequence",
+  "source": "A Wolf Called Wander Grade 5 Novel Study Proposal (Snapdragon, spring 2027)",
+  "units": [
+    {
+      "title": "Week 1 · Ch 1 Pack, 2 Watch",
+      "summary": "Big question: What does it mean to belong to a pack?\nLanguage: Present simple: I vs. he/she (-s, -es, -ies)\nPhonics / vocab: Wolf Words wall; animal family words\nListening: Real wolf howls and growls\nJourney thread: Launch the map; meet the real OR-7",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Character traits + evidence",
+        "Narrator's voice: first person, present tense"
+      ],
+      "lessons": [
+        {
+          "title": "Unit launch + Ch 1 discussion",
+          "notes": "Book walk and meet the real OR-7 (5 min) · Scent check (5 min) · Introduce Pack Roles; first discussion (20 min) · Start the Journey Map (10 min)"
+        },
+        {
+          "title": "Character traits + evidence",
+          "notes": "Match wolf howl, bark and growl recordings to moments in Ch 1 (10 min) · Trait words for Swift and his siblings (10 min) · Write \"Swift is ___ because ___\" sentences (20 min)"
+        },
+        {
+          "title": "Ch 2 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: what is your role in your family? (10 min)"
+        },
+        {
+          "title": "Narrator's voice: first person, present tense",
+          "notes": "Read-aloud of a Ch 2 passage (5 min) · Find the \"I\" and the present-tense verbs (10 min) · Present simple: I watch / he watches (10 min) · Write 3-4 sentences as a wolf pup (15 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "describe Swift and his siblings with trait words and a reason from chapter 1",
+          "ccss": [
+            "RL.5.1",
+            "RL.5.3"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "write \"Swift is ___ because ___\" sentences that use evidence from the book",
+          "ccss": [
+            "RL.5.1",
+            "W.5.9"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        },
+        {
+          "text": "take a role in a Pack Roles discussion and say what belonging to a pack means",
+          "ccss": [
+            "SL.5.1",
+            "SL.5.1C"
+          ],
+          "wida": [
+            "ELD-SI.4-5.Expressive"
+          ]
+        },
+        {
+          "text": "use the present simple with I and he or she: I watch, he watches",
+          "ccss": [
+            "L.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "tell who is speaking in chapter 2 and find the first-person verbs",
+          "ccss": [
+            "RL.5.6"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 2 · Ch 3 Rival, 4 Fight",
+      "summary": "Big question: What makes someone a leader?\nLanguage: Prepositions of place; because / so / when\nPhonics / vocab: Word family: lead, leader, leadership\nListening: Sequence events from a read-aloud\nJourney thread: What is a territory?",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Setting and territory (map reading)",
+        "Cause and effect"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 3 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion; Scout adds Wolf Words (20 min) · Big question: what makes a leader? (10 min)"
+        },
+        {
+          "title": "Setting and territory (map reading)",
+          "notes": "Close read: how the pack marks its territory (10 min) · Draw and label a territory map (15 min) · Prepositions of place (15 min)"
+        },
+        {
+          "title": "Ch 4 discussion (Father's death)",
+          "notes": "Feelings check-in (5 min) · Scent check (5 min) · Pack Roles discussion (20 min) · Quiet write: one word for how Swift feels, and why (10 min)"
+        },
+        {
+          "title": "Cause and effect",
+          "notes": "Sequence the fight from a read-aloud (10 min) · Because / so / when frames (15 min) · Cause-and-effect paragraph (15 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "explain what makes a leader in the pack, using evidence from chapter 3",
+          "ccss": [
+            "RL.5.1",
+            "SL.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "draw and label the pack's territory and describe it with prepositions of place",
+          "ccss": [
+            "RL.5.7",
+            "L.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "use the word family lead, leader and leadership correctly",
+          "ccss": [
+            "L.5.4",
+            "L.5.6"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "put the events of the fight in order from a read-aloud",
+          "ccss": [
+            "RL.5.3",
+            "SL.5.2"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "write a cause-and-effect paragraph with because, so and when",
+          "ccss": [
+            "W.5.2",
+            "L.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 3 · Ch 5 Elk, 6 Pain",
+      "summary": "Big question: Why does Swift give up his name?\nLanguage: Sensory verbs + adjectives\nPhonics / vocab: Sensory word bank\nListening: Forest soundscape\nJourney thread: Names: our English and Korean names",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Sensory language",
+        "Character change: Swift to Wander"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 5 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: why does Swift go back home? (10 min)"
+        },
+        {
+          "title": "Sensory language",
+          "notes": "Forest soundscape listening (10 min) · Hunt for smell, sound and touch words (10 min) · Sensory verbs + adjectives; imitation sentences (20 min)"
+        },
+        {
+          "title": "Ch 6 discussion + hot seat",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (15 min) · Hot seat: a student answers as Wander about giving up his name (15 min)"
+        },
+        {
+          "title": "Character change: Swift to Wander",
+          "notes": "Name stories: our English and Korean names (10 min) · Before/after chart (10 min) · Paragraph: why does he give up his name? (20 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "find smell, sound and touch words in chapter 5 and add them to a sensory word bank",
+          "ccss": [
+            "RL.5.4",
+            "L.5.5"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "write sentences about the forest with sensory verbs and adjectives",
+          "ccss": [
+            "W.5.3",
+            "L.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        },
+        {
+          "text": "answer questions as Wander in a hot seat about why he gives up his name",
+          "ccss": [
+            "SL.5.1",
+            "SL.5.4"
+          ],
+          "wida": [
+            "ELD-SI.4-5.Expressive"
+          ]
+        },
+        {
+          "text": "show how Swift changes into Wander with a before and after chart",
+          "ccss": [
+            "RL.5.3"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "write a paragraph that tells why Swift gives up his name",
+          "ccss": [
+            "W.5.1",
+            "RL.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 4 · Ch 7 Raven, 8 Found",
+      "summary": "Big question: Who helps us when we are alone?\nLanguage: Pronoun reference\nPhonics / vocab: Wolf Words decoding (black river = road)\nListening: Nonfiction clip on ravens and wolves\nJourney thread: Animal partnerships and food webs",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Nonfiction pairing: ravens and wolves",
+        "Inference: showing feelings without telling"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 7 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: who helps us when we are alone? (10 min)"
+        },
+        {
+          "title": "Nonfiction pairing: ravens and wolves",
+          "notes": "Clip on ravens and wolves, 3 facts (10 min) · Nonfiction text features (15 min) · Venn diagram of the partnership (15 min)"
+        },
+        {
+          "title": "Ch 8 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: what does Wander owe Warm? (10 min)"
+        },
+        {
+          "title": "Inference: showing feelings without telling",
+          "notes": "Clues to how Wander feels about Warm (10 min) · Pronoun reference (10 min) · Write a feeling without naming it (20 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "tell three facts about how ravens and wolves help each other from a short clip",
+          "ccss": [
+            "RI.5.1",
+            "SL.5.2"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Interpretive"
+          ]
+        },
+        {
+          "text": "use headings and other nonfiction text features to find facts about ravens",
+          "ccss": [
+            "RI.5.5",
+            "RI.5.7"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Interpretive"
+          ]
+        },
+        {
+          "text": "compare ravens and wolves in the book with the real animals using a Venn diagram",
+          "ccss": [
+            "RL.5.9",
+            "RI.5.9"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "work out what a pronoun like it, they or her points back to in chapter 8",
+          "ccss": [
+            "L.5.1",
+            "RL.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "write how someone feels without naming the feeling, using clues",
+          "ccss": [
+            "RL.5.1",
+            "W.5.3"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 5 · Ch 9 Lightning, 10 Canyon",
+      "summary": "Big question: Are humans a danger to wolves?\nLanguage: Present-tense narration to past-tense retell\nPhonics / vocab: Multiple-meaning words (lightning)\nListening: Partner oral retell from a hunter's view\nJourney thread: Book map vs. OR-7's real route",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Point of view: how Wander sees humans",
+        "Midpoint summary of the journey"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 9 discussion (hunters)",
+          "notes": "Feelings check-in (5 min) · Scent check (5 min) · Pack Roles discussion (20 min) · GPS ping + big question: are humans a danger to wolves? (10 min)"
+        },
+        {
+          "title": "Point of view: how Wander sees humans",
+          "notes": "Decode \"lightning\" and the \"black river\" (15 min) · Partner retell from a hunter's view (15 min) · Add to the Wolf Words wall (10 min)"
+        },
+        {
+          "title": "Ch 10 discussion",
+          "notes": "Scent check (5 min) · GPS ping; compare to OR-7's real route (10 min) · Pack Roles discussion (20 min) · Big question (5 min)"
+        },
+        {
+          "title": "Midpoint summary + project launch",
+          "notes": "Present-tense narration to past-tense retell (10 min) · Summary of the journey so far (15 min) · Book project launch (15 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "explain how Wander sees humans and why he calls a gun \"lightning\"",
+          "ccss": [
+            "RL.5.6",
+            "L.5.4"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "retell chapter 9 aloud to a partner from the hunter's point of view",
+          "ccss": [
+            "RL.5.6",
+            "SL.5.4"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        },
+        {
+          "text": "use words with more than one meaning, like lightning, in the book and in new sentences",
+          "ccss": [
+            "L.5.4",
+            "L.5.5"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "change a present-tense narration into a past-tense retell",
+          "ccss": [
+            "L.5.1",
+            "W.5.3"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        },
+        {
+          "text": "write a summary of Wander's journey so far, in order",
+          "ccss": [
+            "RL.5.2",
+            "W.5.2"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 6 · Ch 11 Almost, 12 Food",
+      "summary": "Big question: What is the difference between wild and tame?\nLanguage: Comparatives\nPhonics / vocab: Antonyms; shades of meaning\nListening: Listener role focus\nJourney thread: Fences, farms and roads",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Compare and contrast: Wander vs. a dog",
+        "Mood and tone"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 11 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: wild or tame, which is better? (10 min)"
+        },
+        {
+          "title": "Compare and contrast: Wander vs. a dog",
+          "notes": "Decode \"almost-wolf\" and \"gray lines\" (5 min) · Venn diagram (15 min) · Comparatives (10 min) · 3 comparison sentences (10 min)"
+        },
+        {
+          "title": "Ch 12 discussion (Listener focus)",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles: each speaker first sums up the last (20 min) · Big question (10 min)"
+        },
+        {
+          "title": "Mood and tone",
+          "notes": "Shades of meaning (10 min) · Mood color chart (10 min) · Project: planning (20 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "compare and contrast Wander with a dog using a Venn diagram",
+          "ccss": [
+            "RL.5.3",
+            "RL.5.9"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "write three sentences that compare Wander and a dog with comparatives",
+          "ccss": [
+            "L.5.1",
+            "W.5.2"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "sum up what the speaker before said before adding a new idea in discussion",
+          "ccss": [
+            "SL.5.1C",
+            "SL.5.1D"
+          ],
+          "wida": [
+            "ELD-SI.4-5.Expressive"
+          ]
+        },
+        {
+          "text": "sort antonyms and shades of meaning, from weaker to stronger words",
+          "ccss": [
+            "L.5.5",
+            "L.5.5C"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "name the mood of a passage and the words that create it",
+          "ccss": [
+            "RL.5.4",
+            "RL.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 7 · Ch 13 Fear, 14 Water",
+      "summary": "Big question: Can you be brave and afraid at the same time?\nLanguage: Prepositions of movement; although / but\nPhonics / vocab: Landscape vocabulary\nListening: Dictation\nJourney thread: Korea link: the Jirisan bear",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Theme: courage and fear",
+        "Descriptive writing: landscapes"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 13 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: brave and afraid at once? (10 min)"
+        },
+        {
+          "title": "Theme: courage and fear",
+          "notes": "Evidence hunt (15 min) · Although / but (5 min) · Claim + evidence paragraph (20 min)"
+        },
+        {
+          "title": "Ch 14 discussion + Korea link",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · The Jirisan bear news story (10 min)"
+        },
+        {
+          "title": "Descriptive writing: landscapes",
+          "notes": "Dictation (10 min) · Prepositions of movement (10 min) · Project: drafting (20 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "explain the theme of courage and fear with evidence from chapter 13",
+          "ccss": [
+            "RL.5.2",
+            "RL.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "write a claim and evidence paragraph that uses although and but",
+          "ccss": [
+            "W.5.1",
+            "L.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        },
+        {
+          "text": "tell how the Jirisan bear news story connects to Wander's journey",
+          "ccss": [
+            "RI.5.7",
+            "SL.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Interpretive"
+          ]
+        },
+        {
+          "text": "describe a landscape with landscape vocabulary and prepositions of movement",
+          "ccss": [
+            "W.5.3",
+            "L.5.6"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        },
+        {
+          "text": "write sentences from dictation using landscape vocabulary",
+          "ccss": [
+            "L.5.2",
+            "L.5.6"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 8 · Ch 15 Mountain, 16 Hunt",
+      "summary": "Big question: What makes a family?\nLanguage: Modals for rules (must, should, can't)\nPhonics / vocab: Group nouns (herd, pack, flock)\nListening: Read-aloud: listen for signal words\nJourney thread: Pacific Northwest habitats",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Setting change",
+        "Compare: horse herd vs. wolf pack"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 15 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: what makes a family? (10 min)"
+        },
+        {
+          "title": "Setting change: lakeshore to mountain",
+          "notes": "Map ping (5 min) · Landscape word sort (15 min) · Back matter: Pacific Northwest habitats (20 min)"
+        },
+        {
+          "title": "Ch 16 discussion + read-aloud",
+          "notes": "Read-aloud of the cougar chase; listen for signal words (10 min) · Pack Roles discussion (20 min) · Big question (10 min)"
+        },
+        {
+          "title": "Compare: horse herd vs. wolf pack",
+          "notes": "Modals for rules (10 min) · Group nouns (5 min) · Project: peer feedback (25 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "tell how the setting changes from the lakeshore to the mountain and how that changes the mood",
+          "ccss": [
+            "RL.5.3",
+            "RL.5.5"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "find facts about Pacific Northwest habitats in the back matter",
+          "ccss": [
+            "RI.5.1",
+            "RI.5.7"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Interpretive"
+          ]
+        },
+        {
+          "text": "listen for signal words in a read-aloud",
+          "ccss": [
+            "SL.5.2",
+            "RL.5.5"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "compare a horse herd and a wolf pack with group nouns: herd, pack, flock",
+          "ccss": [
+            "RL.5.9",
+            "L.5.4"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "say rules with must, should and can't",
+          "ccss": [
+            "L.5.1",
+            "SL.5.4"
+          ],
+          "wida": [
+            "ELD-SI.4-5.Expressive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 9 · Ch 17 Track, 18 Run",
+      "summary": "Big question: What do you do when your plan fails?\nLanguage: Time connectives; short sentences for effect\nPhonics / vocab: Suffixes -less / -ful\nListening: News clip on wildfires and wildlife\nJourney thread: Wildlife crossings in Korea",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Inference from clues",
+        "Building suspense"
+      ],
+      "lessons": [
+        {
+          "title": "Ch 17 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: what do you do when your plan fails? (10 min)"
+        },
+        {
+          "title": "Inference from clues",
+          "notes": "Track detective clue cards (15 min) · Suffixes -less / -ful (10 min) · Write what Wander knows about the stranger wolf, and how (15 min)"
+        },
+        {
+          "title": "Ch 18 discussion (wildfire)",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · News clip on wildfires and wildlife (10 min)"
+        },
+        {
+          "title": "Building suspense",
+          "notes": "How Parry builds suspense (15 min) · Rewrite a calm sentence as a suspenseful one (5 min) · Project: final draft (20 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "use track clues to work out what Wander knows about the stranger wolf",
+          "ccss": [
+            "RL.5.1",
+            "RL.5.3"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "make words with -less and -ful, and use them in sentences",
+          "ccss": [
+            "L.5.4",
+            "L.5.4B"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "tell the main facts of a news clip about wildfires and wildlife",
+          "ccss": [
+            "SL.5.2",
+            "RI.5.2"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Interpretive"
+          ]
+        },
+        {
+          "text": "explain how the author builds suspense in chapter 18 with short sentences",
+          "ccss": [
+            "RL.5.4",
+            "RL.5.5"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "rewrite a calm sentence as a suspenseful one using time connectives",
+          "ccss": [
+            "W.5.3",
+            "L.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Expressive"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Week 10 · Ch 19 Howl, 20 Pack",
+      "summary": "Big question: What is home?\nLanguage: Contrast connectors\nPhonics / vocab: Unit vocabulary review\nListening: Author video; debate listening\nJourney thread: Finish the map: about 1,600 km",
+      "default_weeks": 1,
+      "ccss": [],
+      "skill_tags": [
+        "Real OR-7 vs. the book",
+        "Circular structure: both bookends are \"Pack\""
+      ],
+      "lessons": [
+        {
+          "title": "Ch 19 discussion",
+          "notes": "Scent check (5 min) · GPS ping (5 min) · Pack Roles discussion (20 min) · Big question: what is home? (10 min)"
+        },
+        {
+          "title": "Real OR-7 vs. the book",
+          "notes": "\"Behind the Story\" video, 3 facts (15 min) · Back matter on the real wolf (10 min) · Fact vs. fiction T-chart (15 min)"
+        },
+        {
+          "title": "Ch 20 discussion + debate",
+          "notes": "Scent check · Finish the Journey Map (5 min) · Pack Roles discussion (15 min) · Mini-debate: do real wolves feel like Wander? (15 min)"
+        },
+        {
+          "title": "Circular structure + wrap-up",
+          "notes": "Compare Ch 1 and Ch 20 (10 min) · Vocab review game (10 min) · Book project sharing (20 min)"
+        }
+      ],
+      "objectives": [
+        {
+          "text": "tell the difference between the real wolf OR-7 and the wolf in the book with a fact and fiction chart",
+          "ccss": [
+            "RI.5.9",
+            "RL.5.9"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Interpretive"
+          ]
+        },
+        {
+          "text": "give a reason for or against \"real wolves feel like Wander\" in a mini-debate",
+          "ccss": [
+            "SL.5.1",
+            "SL.5.4"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Argue.Expressive"
+          ]
+        },
+        {
+          "text": "compare chapter 1 and chapter 20 to show how the book ends where it began",
+          "ccss": [
+            "RL.5.5",
+            "RL.5.3"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Narrate.Interpretive"
+          ]
+        },
+        {
+          "text": "use contrast words like although and but to compare ideas",
+          "ccss": [
+            "L.5.1",
+            "W.5.1"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        },
+        {
+          "text": "use the unit's Wolf Words correctly when talking and writing about the book",
+          "ccss": [
+            "L.5.6"
+          ],
+          "wida": [
+            "ELD-LA.4-5.Inform.Expressive"
+          ]
+        }
+      ]
+    }
+  ]
+}

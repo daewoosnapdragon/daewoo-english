@@ -14,7 +14,7 @@ const PATH = '/curriculum#bookshelf'
 export async function loadUpdateDb(): Promise<{ db: UpdateDb | null; missing: boolean; error: string | null }> {
   const [s, b, u, p, pc, r, l] = await Promise.all([
     fetchAll<any>((f, t) => supabase.from('curriculum_series').select('id, name').order('id').range(f, t)),
-    fetchAll<any>((f, t) => supabase.from('curriculum_books').select('id, series_id, level_number, catalogue_version, status').order('id').range(f, t)),
+    fetchAll<any>((f, t) => supabase.from('curriculum_books').select('id, series_id, level_number, title, catalogue_version, status').order('id').range(f, t)),
     fetchAll<any>((f, t) => supabase.from('curriculum_units').select('id, book_id, title, sort_order').order('book_id').order('sort_order').order('id').range(f, t)),
     fetchAll<any>((f, t) => supabase.from('curriculum_placements').select('id, book_id, english_class, grade, academic_year, term, is_master').order('id').range(f, t)),
     fetchAll<any>((f, t) => supabase.from('curriculum_pacing').select('placement_id, unit_id, owner').order('id').range(f, t)),

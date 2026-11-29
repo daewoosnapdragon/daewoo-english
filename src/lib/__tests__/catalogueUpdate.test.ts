@@ -7,7 +7,7 @@ const entry = (series: string, level: string, titles: string[], extra: Partial<C
 
 const db = (over: Partial<UpdateDb> = {}): UpdateDb => ({
   series: [{ id: 's1', name: 'Rich Reading' }, { id: 's2', name: 'Hand in Hand' }, { id: 's3', name: 'Science of Reading' }],
-  books: [{ id: 'b1', series_id: 's1', level_number: 'Basic 1', catalogue_version: '' }],
+  books: [{ id: 'b1', series_id: 's1', level_number: 'Basic 1', title: '', catalogue_version: '' }],
   units: [{ id: 'u1', book_id: 'b1', title: 'Unit 1 · Who is the best' }, { id: 'u2', book_id: 'b1', title: 'Unit 2' }, { id: 'u9', book_id: 'b1', title: 'Spare week' }],
   placements: [{ id: 'p1', book_id: 'b1', english_class: 'Daisy', grade: 2, academic_year: '2026-2027', term: 'fall', is_master: true }],
   pacing: [{ placement_id: 'p1', unit_id: 'u1', owner: 'master' }, { placement_id: 'p1', unit_id: 'u9', owner: 'master' }],
@@ -119,5 +119,19 @@ describe('planSplit', () => {
   it('is null when there is no old book left to split', () => {
     const d3 = { ...d, books: d.books.map(b => b.id === 'old' ? { ...b, status: 'retired' } : b), placements: [] }
     expect(planSplit('Science of Reading', levels, d3)).toBeNull()
+  })
+})
+
+describe('planBook for novels', () => {
+  it('matches a novel by title, not by its empty level', () => {
+    const d = db({
+      series: [{ id: 's', name: 'Novel study' }],
+      books: [{ id: 'mine', series_id: 's', level_number: '', title: 'Wonder' }, { id: 'wolf', series_id: 's', level_number: '', title: 'A Wolf Called Wander' }],
+      units: [], pacing: [], placements: [], resources: [],
+    })
+    const e = { key: 'novel-study-a-wolf-called-wander', version: 'v1', book: { series: 'Novel study', level: '', title: 'A Wolf Called Wander', source: 's', units: [] } } as CatalogueEntry
+    expect(planBook(e, d).bookId).toBe('wolf')
+    expect(planBook({ ...e, book: { ...e.book, title: ' a wolf called wander ' } }, d).bookId).toBe('wolf')
+    expect(planBook({ ...e, book: { ...e.book, title: 'Hatchet' } }, d).status).toBe('new')
   })
 })
