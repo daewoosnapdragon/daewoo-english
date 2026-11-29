@@ -746,12 +746,13 @@ function ParentCalendarView() {
   const yTo = drift.yw.fall[drift.yw.fall.length - 1]?.friday || drift.yw.spring[drift.yw.spring.length - 1]?.friday || ''
   const yearKey = `${selectedClass}|${selectedGrade}|${planYear}|${yFrom}|${yTo}`
   const [yearPlan, setYearPlan] = useState<{ key: string; days: Record<string, PlanDay>; away: Set<string> } | null>(null)
+  const [yearFailed, setYearFailed] = useState<string | null>(null)
   useEffect(() => {
     if (!panelOn || !planYear || !yFrom || !yTo) return
     let on = true
     Promise.all([fetchPlanDays(selectedClass, selectedGrade, yFrom, yTo), loadAwayDays(yFrom, yTo, selectedGrade)])
       .then(([pd, away]) => { if (on) setYearPlan({ key: yearKey, days: pd.days, away: new Set(away.map(a => a.date)) }) })
-      .catch(() => { /* the panel stays empty */ })
+      .catch(() => { if (on) setYearFailed(yearKey) /* the panel stays empty */ })
     return () => { on = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [yearKey, panelOn])
@@ -780,10 +781,14 @@ function ParentCalendarView() {
     return monthCards({
       books: classBooks, drawn, rows, teachingWeekMondays: drift.teachingWeekMondays(selectedGrade), linked: linkedDays(allDays), monthFirst, monthLast,
       dpw: pid => daysPerWeek(weekOf, pid, upTo, d => away.has(d), schoolDays),
+      unitsInBook: bookId => planner.units.filter(u => u.book_id === bookId).length,
     })
     // drift's functions are new each render; what they read is in these deps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allDays, drift.live, drift.anchors, drift.hol, drift.weeks, classBooks, planner.pacing, planner.placements, monthFirst, monthLast, selectedGrade, isNoClassDay])
+  }, [allDays, drift.live, drift.anchors, drift.hol, drift.weeks, classBooks, planner.pacing, planner.placements, planner.units, monthFirst, monthLast, selectedGrade, isNoClassDay])
+  /** The panel is still reading the year (or the plan): it says so rather than showing nothing. */
+  const panelLoading = panelOn && !!planYear && (planner.loading || !drift.live || (!!yFrom && !!yTo && yearPlan?.key !== yearKey && yearFailed !== yearKey))
+  const panelFailed = yearFailed === yearKey
   const cardOf = (key: string) => groups.flatMap(g => g.cards).find(c => cardKey(c) === key) || null
   const bookOf = (c: Card) => classBooks.find(b => b.placement_id === c.placementId)
   /** A day the panel cannot place on: a day off or trip for the grade, or a weekday the grade has no class. */
@@ -806,7 +811,11 @@ function ParentCalendarView() {
    * still on screen, onto the page (a day with no rows shows one empty row, as everywhere on this page).
    */
   const putDay = (cls: EnglishClass, grade: Grade, date: string, content: DayContent) => {
-    setYearPlan(y => y && y.key.startsWith(`${cls}|${grade}|`) ? { ...y, days: { ...y.days, [date]: content } } : y)
+    setYearPlan(y => {
+      if (!y || !y.key.startsWith(`${cls}|${grade}|`)) return y
+      const [, , , from, to] = y.key.split('|')
+      return date >= from && date <= to ? { ...y, days: { ...y.days, [date]: content } } : y
+    })
     if (!stillShown(cls, grade, date)) return false
     const shown = content.subjects.length ? content : { ...content, subjects: [{ label: '', content: '' }] }
     dayDataRef.current = { ...dayDataRef.current, [date]: shown }
@@ -831,18 +840,25 @@ function ParentCalendarView() {
       if (!stillShown(cls, grade, date)) return
       const cur = dayDataRef.current[date]
       // The blank row an untouched day shows is not kept; every other row stays as it is.
-      const before: DayContent = cur ? { ...cur, subjects: cur.subjects.filter(s => s.label.trim() || s.content.trim() || s.unit_id) } : { subjects: [], objective: '', notes: '' }
+      const kept = (s: DayContent['subjects'][number]) => !!(s.label.trim() || s.content.trim() || s.unit_id)
+      const dropped = cur ? cur.subjects.map((s, i) => kept(s) ? -1 : i).filter(i => i >= 0) : []
+      const before: DayContent = cur ? { ...cur, subjects: cur.subjects.filter(kept) } : { subjects: [], objective: '', notes: '' }
       const after = withUnitRow(before, book, unit, lines)
       const w = await writeDays(cls, grade, [[date, after]], currentTeacher?.id, stampsRef.current)
       if (notSaved(date, w)) return
       const index = after.subjects.length - 1
       const token = `${Date.now()}-${++dropSeq.current}`
-      if (putDay(cls, grade, date, after)) setPanelAdded(m => ({ ...m, [`${date}|${index}`]: { unitId: unit.id, token } }))
+      // Marks on this day move up past each blank row that went (highest first), then the new row gets its own.
+      if (putDay(cls, grade, date, after)) setPanelAdded(m => ({ ...dropped.slice().reverse().reduce((acc, i) => shiftMarks(acc, date, i), m), [`${date}|${index}`]: { unitId: unit.id, token } }))
       logActivity('saved', `Lesson plans · ${cls} · Grade ${grade}: added ${unit.name} to ${date}`, { key: `lessons|${cls}|${grade}` })
       // A line the teacher wrote is kept on the unit's bank (silent if that fails) and offered on its next day.
       const known = [...unit.objectives, ...(ownLines[unit.id] || [])]
       const written = lines.filter(l => !known.some(o => o.text === l))
-      written.forEach(l => { rememberLine(unit.id, l, unit.objectives, `${book.name} · ${unit.name}`) })
+      // While the unit still shows its lessons' lines (no bank saved yet, none written this visit), the first save keeps them.
+      ;(async () => {
+        let seen: { text: string }[] = known, fromLessons = unit.bankFromLessons && !(ownLines[unit.id] || []).length
+        for (const l of written) { await rememberLine(unit.id, l, seen, `${book.name} · ${unit.name}`, fromLessons); seen = [...seen, { text: l }]; fromLessons = false }
+      })()
       if (written.length) setOwnLines(m => ({ ...m, [unit.id]: [...(m[unit.id] || []), ...written.map(text => ({ text, ccss: [], wida: [] }))] }))
       showToast(`Added ${unit.name} to ${toastDay(date)}`, { action: { label: 'Undo', onClick: () => takeOffRow(cls, grade, token, { added: after.objective, before: before.objective }) } })
     })
@@ -853,8 +869,10 @@ function ParentCalendarView() {
     queuePanel(async () => {
       await flushRef.current()
       const mark = markAt(panelAddedRef.current, token)
-      const cur = mark && stillShown(cls, grade, mark.date) ? dayDataRef.current[mark.date] : undefined
-      if (!mark || !cur || cur.subjects[mark.index]?.unit_id !== mark.unitId) { showToast('That row has already changed'); return }
+      if (!mark) { showToast('That row has already changed'); return }
+      if (!stillShown(cls, grade, mark.date)) { showToast('That row is no longer on screen'); return }
+      const cur = dayDataRef.current[mark.date]
+      if (!cur || cur.subjects[mark.index]?.unit_id !== mark.unitId) { showToast('That row has already changed'); return }
       const { date, index } = mark
       const after: DayContent = { ...cur, subjects: cur.subjects.filter((_, i) => i !== index), objective: objective && cur.objective === objective.added ? objective.before : cur.objective }
       const w = await writeDays(cls, grade, [[date, after]], currentTeacher?.id, stampsRef.current)
@@ -1167,10 +1185,12 @@ ${pages.join('\n')}
               if (!planYear) return 'No school year covers this month yet'
               const r = await addOwnUnit(d, { english_class: selectedClass, grade: selectedGrade, academic_year: planYear, monthFirst }, currentTeacher.id,
                 { placements: planner.placements, books: planner.books, series: planner.series, pacing: planner.pacing, units: planner.units, semesters })
+              if (r.error) return r.error
               // Wait for the plan to reload so a second add finds the My units book rather than making another.
               await planner.reload()
-              return r.error
+              return null
             }}
+            loading={panelLoading} failed={panelFailed}
             showPlaced={showPlaced} onShowPlaced={setShowPlaced} />
         )}
         {/* Month grid */}

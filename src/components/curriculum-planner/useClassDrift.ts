@@ -49,12 +49,13 @@ export function useClassDrift(p: Planner, cls: string, year: string, opts?: { dr
   // Each grade's days off: three or more in a week make it a holiday week, which is hatched and not counted.
   const [away, setAway] = useState<Record<number, AwayDay[]>>({})
   useEffect(() => {
+    if (!theYear) { setAway({}); return }
     const from = yw.spring[0]?.monday, to = yw.fall[yw.fall.length - 1]?.friday
     if (!from || !to) { setAway({}); return }
     let on = true
     Promise.all(GRADES.map(g => loadAwayDays(from, to, g).then(a => [g, a] as const))).then(all => { if (on) setAway(Object.fromEntries(all)) })
     return () => { on = false }
-  }, [yw])
+  }, [yw, theYear])
   const hol = useMemo(() => {
     const out: Record<number, Hol> = {}
     for (const g of GRADES) {

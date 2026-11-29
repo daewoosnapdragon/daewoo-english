@@ -22,11 +22,15 @@ export interface MonthPanelProps {
   onDragEnd?: () => void
   /** Adds a unit of the teacher's own; resolves to an error message, or null when it was added. */
   onAddOwn?: (d: { name: string; weeks: number; lines: string[] }) => Promise<string | null>
+  /** The year's plans are still being read. */
+  loading?: boolean
+  /** The year's plans could not be read. */
+  failed?: boolean
   showPlaced: boolean
   onShowPlaced: (v: boolean) => void
 }
 
-export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, onAddOwn, showPlaced, onShowPlaced }: MonthPanelProps) {
+export default function MonthPanel({ groups, month, open, onToggle, picking, onPick, onDragStart, onDragEnd, onAddOwn, loading, failed, showPlaced, onShowPlaced }: MonthPanelProps) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [weeks, setWeeks] = useState('1')
@@ -38,9 +42,14 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
     if (!onAddOwn || busy) return
     if (!name.trim()) { setErr('Give the unit a name'); return }
     setBusy(true); setErr(null)
-    const e = await onAddOwn({ name: name.trim(), weeks: Number(weeks) || 1, lines: lines.split(/\r?\n/).map(l => l.trim()).filter(Boolean) })
-    setBusy(false)
-    if (e) setErr(e); else closeForm()
+    try {
+      const e = await onAddOwn({ name: name.trim(), weeks: Number(weeks) || 1, lines: lines.split(/\r?\n/).map(l => l.trim()).filter(Boolean) })
+      if (e) setErr(e); else closeForm()
+    } catch {
+      setErr('Could not add the unit')
+    } finally {
+      setBusy(false)
+    }
   }
   const scroller = useRef<HTMLDivElement>(null)
   // Stays scrolled to the first unit still to place, each time another class, grade or month comes up.
@@ -71,7 +80,9 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
         <button onClick={onToggle} aria-expanded={true} aria-label={`Fold Due in ${month}`} className="p-1 rounded text-ink-3 hover:text-ink hover:bg-paper-2"><ChevronLeft size={15} /></button>
       </div>
       <div ref={scroller} className="flex-1 overflow-y-auto py-1">
-        {groups.map(g => {
+        {loading && <div className="px-3 py-2 text-[length:calc(12px*var(--ts))] text-ink-3">Loading…</div>}
+        {!loading && !failed && groups.length === 0 && <div className="px-3 py-2 text-[length:calc(12px*var(--ts))] text-ink-3">Nothing on the plan for {month}</div>}
+        {!loading && groups.map(g => {
           const cards = showPlaced ? g.cards : g.cards.filter(c => c.state !== 'placed')
           const firstNext = cards.findIndex(c => c.state === 'next')
           return (
@@ -95,7 +106,7 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
                       className={`mx-2 my-1 px-2 py-1.5 rounded-md border bg-white cursor-grab active:cursor-grabbing select-none transition-colors ${
                         picked ? 'border-accent ring-2 ring-accent/50' : 'border-border hover:border-rule-2'
                       } ${c.state === 'placed' ? 'opacity-40' : c.state === 'next' ? 'opacity-70 bg-paper-2' : ''}`}>
-                      {c.carryOver > 0 && !done && <div className="text-[length:calc(11px*var(--ts))] font-semibold text-warn mb-0.5">{c.carryOver} days left</div>}
+                      {c.carryOver > 0 && !done && <div className="text-[length:calc(11px*var(--ts))] font-semibold text-warn mb-0.5">{c.carryOver} {c.carryOver === 1 ? 'day' : 'days'} left</div>}
                       <div className="flex items-baseline gap-2">
                         {c.badge && <span className="shrink-0 text-[length:calc(11px*var(--ts))] text-ink-3 min-w-[40px]">{c.badge}</span>}
                         <span className={`flex-1 min-w-0 text-[length:calc(12px*var(--ts))] leading-snug ${c.state === 'next' ? 'text-ink-2' : 'text-ink'}`}>{c.name}</span>
@@ -115,13 +126,13 @@ export default function MonthPanel({ groups, month, open, onToggle, picking, onP
           {!adding ? (
             <button onClick={() => setAdding(true)} className="text-[length:calc(11.5px*var(--ts))] font-semibold text-ink-2 hover:text-ink">+ My own unit</button>
           ) : (
-            <form onSubmit={e => { e.preventDefault(); submit() }} className="flex flex-col gap-1.5 text-[length:calc(11.5px*var(--ts))] text-ink-2">
+            <form onSubmit={e => { e.preventDefault(); submit() }} onKeyDown={e => { if (e.key === 'Escape' && !busy) { e.preventDefault(); e.stopPropagation(); closeForm() } }} className="flex flex-col gap-1.5 text-[length:calc(11.5px*var(--ts))] text-ink-2">
               <label className="flex flex-col gap-0.5">Unit name
                 <input value={name} onChange={e => setName(e.target.value)} disabled={busy} autoFocus className="px-2 py-1 rounded border border-border bg-white text-ink" />
               </label>
               <label className="flex flex-col gap-0.5">How long
                 <select value={weeks} onChange={e => setWeeks(e.target.value)} disabled={busy} className="px-2 py-1 rounded border border-border bg-white text-ink">
-                  {[['0.5', '½'], ['1', '1'], ['1.5', '1½'], ['2', '2'], ['3', '3'], ['4', '4']].map(([v, l]) => <option key={v} value={v}>{l} {v === '1' ? 'week' : 'weeks'}</option>)}
+                  {[['0.5', '½'], ['1', '1'], ['1.5', '1½'], ['2', '2'], ['3', '3'], ['4', '4']].map(([v, l]) => <option key={v} value={v}>{l} {v === '1' || v === '0.5' ? 'week' : 'weeks'}</option>)}
                 </select>
               </label>
               <label className="flex flex-col gap-0.5">Students will… (optional, one per line)

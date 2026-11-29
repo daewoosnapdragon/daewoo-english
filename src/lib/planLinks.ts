@@ -13,7 +13,7 @@ import { bareObjective } from '@/lib/curriculumWeek'
 
 /** A line a teacher can tap onto Students will: the words finish "Students will …". */
 export interface BankLine { text: string; ccss: string[]; wida: string[] }
-export interface BookUnit { id: string; name: string; badge: string; summary: string; ccss: string[]; lessons: CurriculumLesson[]; files: { name: string; url: string }[]; objectives: BankLine[] }
+export interface BookUnit { id: string; name: string; badge: string; summary: string; ccss: string[]; lessons: CurriculumLesson[]; files: { name: string; url: string }[]; objectives: BankLine[]; /** No saved bank: the objectives are the lessons' lines. */ bankFromLessons: boolean }
 export interface ClassBook { placement_id: string; book_id: string; label: string; level: string; name: string; color: string; units: BookUnit[] }
 
 export interface ClassBooksInput {
@@ -59,7 +59,7 @@ export function classBooks(i: ClassBooksInput): ClassBook[] {
         const ids = new Set(ls.map(l => l.id))
         const files = i.resources.filter(r => (r.unit_id === u.id || (r.lesson_id && ids.has(r.lesson_id))) && !!r.url).map(r => ({ name: r.name, url: r.url }))
         const { badge, name } = splitUnitTitle(u.title)
-        return { id: u.id, name, badge, summary: u.summary || '', ccss: u.ccss_codes || [], lessons: ls, files, objectives: unitBank(bankByUnit.get(u.id) || [], ls) }
+        return { id: u.id, name, badge, summary: u.summary || '', ccss: u.ccss_codes || [], lessons: ls, files, objectives: unitBank(bankByUnit.get(u.id) || [], ls), bankFromLessons: !(bankByUnit.get(u.id) || []).length }
       }),
     })
   }

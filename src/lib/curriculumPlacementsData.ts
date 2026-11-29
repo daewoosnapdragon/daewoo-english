@@ -6,7 +6,7 @@ import { insertInBookOrder, parseParts } from '@/lib/classPlan'
 import { saveBook, saveSeries, saveUnit, saveObjective } from '@/lib/curriculumData'
 import { norm } from '@/lib/planLinks'
 import type { CurriculumBook, CurriculumSeries, CurriculumUnit, Strand } from '@/lib/curriculumCore'
-import { termDates, type CurriculumPacing, type CurriculumPlacement, type SemesterLike, type Term, type UnitDone } from '@/lib/curriculumPacing'
+import { type CurriculumPacing, type CurriculumPlacement, type SemesterLike, type Term, type UnitDone } from '@/lib/curriculumPacing'
 
 // ─── Class plans: the reads and writes ───────────────────────────
 // A book for a class and grade (a placement) is created with a plan row for
@@ -271,8 +271,8 @@ export async function addOwnUnit(
   let unit: CurriculumUnit | null = null
   let placementId: string | null = null
   if (!mine) {
-    const covers = (h: 'fall' | 'spring') => { const t = termDates(planner.semesters, at.academic_year, h); return !!t.start && !!t.end && t.start <= at.monthFirst && at.monthFirst <= t.end }
-    const term: Term = covers('fall') ? 'fall' : covers('spring') ? 'spring' : 'year'
+    // The whole year, so the teacher's units follow the class into either half.
+    const term: Term = 'year'
     const r = await addOwnBook({ title: MY_UNITS, kind: 'Other', term, parts: name }, { english_class: at.english_class, grade: at.grade, academic_year: at.academic_year }, teacherId, planner.series)
     if (r.error || !r.bookId || !r.placementId) return { unitId: null, placementId: null, error: r.error || 'Could not add the book' }
     placementId = r.placementId
@@ -302,9 +302,16 @@ export async function addOwnUnit(
   return { unitId: unit.id, placementId, error: null }
 }
 
-/** Saves a written "Students will" line for a unit so it is offered again, unless the unit already has it. Never throws. */
-export async function rememberLine(unitId: string, text: string, existing: { text: string }[], label: string): Promise<void> {
+/**
+ * Saves a written "Students will" line for a unit so it is offered again, unless the unit already has it. Never throws.
+ * `fromFallback`: the unit has no saved bank and `existing` are its lessons' lines; those are saved first, in order,
+ * so the first saved line does not hide them from every other teacher.
+ */
+export async function rememberLine(unitId: string, text: string, existing: { text: string }[], label: string, fromFallback = false): Promise<void> {
   const t = stripWill(text)
   if (!t || existing.some(e => stripWill(e.text) === t)) return
-  try { await saveObjective(null, unitId, text, existing.length, label) } catch { /* silent */ }
+  try {
+    if (fromFallback) for (let i = 0; i < existing.length; i++) await saveObjective(null, unitId, existing[i].text, i, label)
+    await saveObjective(null, unitId, text, existing.length, label)
+  } catch { /* silent */ }
 }

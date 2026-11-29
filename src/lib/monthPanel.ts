@@ -42,6 +42,8 @@ export function monthCards(input: {
   monthFirst: string
   monthLast: string
   dpw: (placementId: string) => number
+  /** How many units the book has in all (classBooks keeps only the planned ones when the book has pacing rows). */
+  unitsInBook: (bookId: string) => number
 }): BookGroup[] {
   const { teachingWeekMondays: mondays, monthFirst, monthLast } = input
   return input.books.map(book => {
@@ -51,7 +53,6 @@ export function monthCards(input: {
     const byId = new Map<string, BookUnit>(book.units.map(u => [u.id, u]))
     const dpw = input.dpw(pid)
     const live: Card[] = [], next: Card[] = [], placed: Card[] = []
-    const onPlan = new Set<string>()
     let at = drawn ? drawn.start : 0
     rows.forEach((row, i) => {
       const u = byId.get(row.unit_id)
@@ -59,7 +60,6 @@ export function monthCards(input: {
       const start = at
       at += w + (drawn?.reviews?.[i] ?? 0)
       if (!u || !drawn) return
-      onPlan.add(u.id)
       const N = Math.max(1, Math.round(w * dpw))
       const mine = input.linked.filter(d => d.unit_id === u.id && (!d.placement_id || d.placement_id === pid))
       const n = new Set(mine.map(d => d.date)).size
@@ -75,6 +75,7 @@ export function monthCards(input: {
       const card: Card = { placementId: pid, unitId: u.id, badge: u.badge, name: u.name, N, n, state, carryOver, bank: u.objectives }
       ;(state === 'live' ? live : state === 'next' ? next : placed).push(card)
     })
-    return { book, cards: [...live, ...next, ...placed], notOnPlan: book.units.filter(u => !onPlan.has(u.id)).length }
+    const cards = [...live, ...next, ...placed]
+    return { book, cards, notOnPlan: Math.max(0, input.unitsInBook(book.book_id) - cards.length) }
   })
 }

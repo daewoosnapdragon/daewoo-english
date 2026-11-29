@@ -5,7 +5,7 @@ import type { CurriculumPacing } from '../curriculumPacing'
 import type { PlanDay } from '../lessonSync'
 
 const mondays = ['2026-11-23', '2026-11-30', '2026-12-07']
-const unit = (id: string, objectives = [] as BookUnit['objectives']): BookUnit => ({ id, name: 'Name ' + id, badge: 'Unit ' + id, summary: '', ccss: [], lessons: [], files: [], objectives })
+const unit = (id: string, objectives = [] as BookUnit['objectives']): BookUnit => ({ id, name: 'Name ' + id, badge: 'Unit ' + id, summary: '', ccss: [], lessons: [], files: [], objectives, bankFromLessons: false })
 const book = (units: BookUnit[]): ClassBook => ({ placement_id: 'p', book_id: 'b', label: 'Reading', level: '', name: 'Book', color: '#000', units })
 const prow = (unit_id: string, sort_order: number, weeks = 1): CurriculumPacing => ({ id: unit_id, placement_id: 'p', unit_id, sort_order, weeks, owner: 'master', created_at: '', updated_at: '' })
 const ld = (date: string, unit_id: string, placement_id: string | null = null) => ({ date, unit_id, lesson_id: null, placement_id })
@@ -14,7 +14,7 @@ const input = (over: any = {}) => ({
   books: [book([unit('u1'), unit('u2')])],
   drawn: new Map([['p', { start: 1, weeks: [1, 1] }]]),
   rows: new Map([['p', [prow('u1', 1), prow('u2', 2)]]]),
-  teachingWeekMondays: mondays, linked: [], monthFirst: '2026-12-01', monthLast: '2026-12-31', dpw: () => 5, ...over,
+  teachingWeekMondays: mondays, linked: [], monthFirst: '2026-12-01', monthLast: '2026-12-31', dpw: () => 5, unitsInBook: () => 2, ...over,
 })
 
 describe('daysPerWeek', () => {
@@ -84,9 +84,10 @@ describe('monthCards', () => {
     expect(g.cards).toEqual([])
     expect(g.notOnPlan).toBe(2)
   })
-  it('counts units not on the plan', () => {
-    const units = Array.from({ length: 10 }, (_, i) => unit('x' + i))
-    const [g] = monthCards(input({ books: [book(units)], rows: new Map([['p', [prow('x0', 1), prow('x1', 2)]]]) }))
+  it('counts units not on the plan from the whole book, not the planned units classBooks keeps', () => {
+    // A partly planned book: classBooks keeps only the two planned units, the book has ten.
+    const [g] = monthCards(input({ books: [book([unit('x0'), unit('x1')])], rows: new Map([['p', [prow('x0', 1), prow('x1', 2)]]]), unitsInBook: (id: string) => id === 'b' ? 10 : 0 }))
+    expect(g.cards).toHaveLength(2)
     expect(g.notOnPlan).toBe(8)
   })
   it('N is never below 1', () => {

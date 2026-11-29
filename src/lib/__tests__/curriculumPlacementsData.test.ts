@@ -40,12 +40,12 @@ const insertsTo = (t: string) => calls.filter(c => c.table === t && c.op === 'in
 beforeEach(() => { calls.length = 0; vi.clearAllMocks() })
 
 describe('addOwnUnit', () => {
-  it('first unit: makes the My units book with term fall, sets weeks, adds the pacing row', async () => {
+  it('first unit: makes the My units book with term year (it follows the class all year), sets weeks, adds the pacing row', async () => {
     const r = await addOwnUnit({ name: 'Space', weeks: 3, lines: ['Students will name planets.'] }, at, 't1', { ...base, semesters: [sem('fall', '2026-09-01', '2026-12-20'), sem('spring', '2027-01-05', '2027-06-30')] })
     expect(r).toEqual({ unitId: 'u-new', placementId: 'p-new', error: null })
     expect(saveBook).toHaveBeenCalledTimes(1)
     expect((saveBook as any).mock.calls[0][1].title).toBe(MY_UNITS)
-    expect((insertsTo('curriculum_placements')[0].arg as any).term).toBe('fall')
+    expect((insertsTo('curriculum_placements')[0].arg as any).term).toBe('year')
     expect(insertsTo('curriculum_placements')[0].arg).not.toHaveProperty('monthFirst')
     expect(calls.find(c => c.table === 'curriculum_units' && c.op === 'update')?.arg).toMatchObject({ default_weeks: 3 })
     expect(insertsTo('curriculum_pacing')[0].arg).toMatchObject({ placement_id: 'p-new', unit_id: 'u-new', sort_order: 1, weeks: 3 })
@@ -99,5 +99,13 @@ describe('rememberLine', () => {
     expect(saveObjective).toHaveBeenCalledWith(null, 'u', 'Count to ten', 2, 'L')
     ;(saveObjective as any).mockRejectedValueOnce(new Error('x'))
     await expect(rememberLine('u', 'new', [], 'L')).resolves.toBeUndefined()
+  })
+  it('a unit showing its lessons\' lines saves those first, in order, then the new one', async () => {
+    await rememberLine('u', 'Count to ten', [{ text: 'retell the story' }, { text: 'name the setting' }], 'L', true)
+    expect((saveObjective as any).mock.calls).toEqual([[null, 'u', 'retell the story', 0, 'L'], [null, 'u', 'name the setting', 1, 'L'], [null, 'u', 'Count to ten', 2, 'L']])
+  })
+  it('a line already among the lessons\' lines saves nothing', async () => {
+    await rememberLine('u', 'Retell the story.', [{ text: 'retell the story' }], 'L', true)
+    expect(saveObjective).not.toHaveBeenCalled()
   })
 })

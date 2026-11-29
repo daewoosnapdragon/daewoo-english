@@ -87,6 +87,11 @@ describe('objective banks', () => {
   it('a unit offers its bank in order, through classBooks', () => {
     const out = classBooks({ ...base, placements: [P('p1', 'ir2', 'fall')] as any, pacing: [], objectives: [O('clo', 2, 'tell what Cloudette wants'), O('clo', 1, 'Students will retell Cloudette in order')] })
     expect(out[0].units.find(u => u.id === 'clo')!.objectives.map(o => o.text)).toEqual(['retell Cloudette in order', 'tell what Cloudette wants'])
+    expect(out[0].units.find(u => u.id === 'clo')!.bankFromLessons).toBe(false)
+  })
+  it('a unit with no saved bank says its lines come from its lessons', () => {
+    const out = classBooks({ ...base, placements: [P('p1', 'ir2', 'fall')] as any, pacing: [], objectives: [] })
+    expect(out[0].units.every(u => u.bankFromLessons)).toBe(true)
   })
   it('with no bank, the lessons\' objectives, each once', () => {
     const ls = [{ objective: 'Students will retell the story.', ccss_codes: ['RL.2.2'] }, { objective: 'students will retell the story', ccss_codes: [] }, { objective: '', ccss_codes: [] }] as any
@@ -125,6 +130,10 @@ describe('row marks', () => {
   it('a removed row takes its mark away and moves the later ones up, on that day only', () => {
     expect(shiftMarks(marks, '2026-12-01', 1)).toEqual({ '2026-12-01|2': { unitId: 'u2', token: 'b' }, '2026-12-02|0': { unitId: 'u1', token: 'c' } })
     expect(shiftMarks(marks, '2026-12-01', 0)).toEqual({ '2026-12-01|0': { unitId: 'u1', token: 'a' }, '2026-12-01|2': { unitId: 'u2', token: 'b' }, '2026-12-02|0': { unitId: 'u1', token: 'c' } })
+  })
+  it('two rows removed before a mark, highest index first, move it up two', () => {
+    const m = { '2026-12-01|3': { unitId: 'u2', token: 'b' } }
+    expect(shiftMarks(shiftMarks(m, '2026-12-01', 2), '2026-12-01', 0)).toEqual({ '2026-12-01|1': { unitId: 'u2', token: 'b' } })
   })
   it('a token finds its row where it is now, or nothing once it is gone', () => {
     const after = shiftMarks(marks, '2026-12-01', 1)
