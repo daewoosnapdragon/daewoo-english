@@ -165,7 +165,7 @@ export default function WeeklySchedule({ onCollapse, onPickPeriod }: { onCollaps
           return (
             <Row key={period.time} onClick={clickable ? () => onPickPeriod!(gradeNum!) : undefined}
               title={clickable ? 'Mark attendance for this class' : undefined}
-              className={`w-full text-left grid grid-cols-[44px_1fr] gap-2 items-center py-1.5 px-1 -mx-1 ${isActive ? 'bg-accent-soft' : ''} ${clickable ? 'hover:bg-paper-2 rounded cursor-pointer' : ''}`}>
+              className={`w-full text-left grid grid-cols-[44px_1fr] gap-2 items-center py-1.5 px-1 -mx-1 ${isActive ? 'bg-accent-light' : ''} ${clickable ? 'hover:bg-paper-2 rounded cursor-pointer' : ''}`}>
               <span className={`text-[length:calc(11.5px*var(--ts))] tabular-nums text-right ${isActive ? 'text-accent font-semibold' : 'text-ink-3'}`}>{startTime}</span>
               <span className="flex items-center gap-2 min-w-0">
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${gradeDot(slot.label)}`} />

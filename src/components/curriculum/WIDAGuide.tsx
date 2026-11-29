@@ -431,7 +431,7 @@ export function CCSSOverview() {
           <div className="inline-flex items-center gap-2 text-[length:calc(18px*var(--ts))] font-mono font-bold text-navy">
             <span className="bg-info-soft text-info px-3 py-1.5 rounded-lg">RL</span>
             <span className="text-text-tertiary">.</span>
-            <span className="bg-accent-soft text-accent px-3 py-1.5 rounded-lg">2</span>
+            <span className="bg-accent-light text-accent px-3 py-1.5 rounded-lg">2</span>
             <span className="text-text-tertiary">.</span>
             <span className="bg-paper-3 text-ink px-3 py-1.5 rounded-lg">1</span>
           </div>
