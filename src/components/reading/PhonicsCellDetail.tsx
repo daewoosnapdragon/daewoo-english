@@ -9,7 +9,7 @@ import {
   type PhonicsCheckRow, type PhonicsMark,
 } from '@/lib/phonics'
 import { BAND_TONE, BAND_CHIP, MARK_TILE, MARK_SOFT, MARK_LABEL, fmtShort, fmtLong } from '@/components/reading/phonicsTones'
-import { Check, Minus, Pencil, X } from 'lucide-react'
+import { ArrowRightLeft, Check, Minus, Pencil, Trash2, X } from 'lucide-react'
 import Overlay from '@/components/ui/Overlay'
 
 const markIcon = (m: PhonicsMark | undefined, size: number) => m === 'correct' ? <Check size={size} /> : m === 'partial' ? <Minus size={size} /> : m === 'error' ? <X size={size} /> : null
@@ -20,9 +20,11 @@ const markIcon = (m: PhonicsMark | undefined, size: number) => m === 'correct' ?
 // attempts as chips to flip between, and how each missed word went across
 // all of them.
 
-export default function PhonicsCellDetail({ student, skill, checks, lang, initialCheckId, onClose, onRecheck, onEdit }: {
+export default function PhonicsCellDetail({ student, skill, checks, lang, initialCheckId, onClose, onRecheck, onEdit, onMove, onDelete }: {
   student: Student; skill: string; checks: PhonicsCheckRow[]; lang: 'en' | 'ko'; initialCheckId?: string
   onClose: () => void; onRecheck: () => void; onEdit: (c: PhonicsCheckRow) => void
+  /** Only where the check can be fixed (Reading → Phonics): keyed in under the wrong student, or by mistake. */
+  onMove?: (c: PhonicsCheckRow) => void; onDelete?: (c: PhonicsCheckRow) => void
 }) {
   const sk = phonicsSkill(skill)
   // Newest first for the chips; the grid of words runs oldest first.
@@ -118,9 +120,11 @@ export default function PhonicsCellDetail({ student, skill, checks, lang, initia
             </div>
           )}
         </div>
-        <div className="px-5 py-3 border-t border-rule-2 flex items-center gap-2">
+        <div className="px-5 py-3 border-t border-rule-2 flex items-center gap-2 flex-wrap">
           <button onClick={onRecheck} className="h-8 px-3.5 rounded bg-accent text-white text-[length:calc(12.5px*var(--ts))] font-semibold hover:bg-accent-hover">{lang === 'ko' ? '이 시트 다시 점검' : 'Recheck this sheet'}</button>
           <button onClick={() => onEdit(showing)} className="h-8 px-3 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink inline-flex items-center gap-1.5"><Pencil size={12} /> {lang === 'ko' ? '이 시도 수정' : 'Edit this attempt'}</button>
+          {onMove && <button onClick={() => onMove(showing)} className="h-8 px-3 rounded border border-rule-2 text-[length:calc(12.5px*var(--ts))] text-ink-2 hover:text-ink inline-flex items-center gap-1.5" title={lang === 'ko' ? '다른 학생에게 잘못 입력했다면 옮기세요' : 'Keyed in under the wrong student? Move it to the right one.'}><ArrowRightLeft size={12} /> {lang === 'ko' ? '다른 학생으로' : 'Wrong student'}</button>}
+          {onDelete && <button onClick={() => onDelete(showing)} className="ml-auto h-8 px-3 rounded border border-bad/40 text-[length:calc(12.5px*var(--ts))] text-bad hover:bg-bad/10 inline-flex items-center gap-1.5"><Trash2 size={12} /> {lang === 'ko' ? '이 점검 삭제' : 'Delete this check'}</button>}
         </div>
       </div>
     </div></Overlay>

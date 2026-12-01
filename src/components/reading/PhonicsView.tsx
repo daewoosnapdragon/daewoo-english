@@ -8,17 +8,19 @@ import { useUnsaved } from '@/lib/unsaved'
 import { getDisplayName, getKSTDateString } from '@/lib/utils'
 import { exportToCSV } from '@/lib/export'
 import { logActivity } from '@/lib/activity'
-import type { Student } from '@/types'
+import type { Student, Teacher } from '@/types'
 import {
   PHONICS_BAND_LABELS, DECODING_OBSERVATIONS, OBSERVATION_GROUPS, PATTERN_PREFIX,
   phonicsSkill, orderSkills, latestBySkill, phonicsBand, summarizeStudent, notYetSecure, scoreCheck, nextMark, longestErrorRun, attemptsBySkill, latestDelta,
   scoreText, halfText, accuracyPct, isMiss, missedBefore, missCounts, scoreSkill, classSkills, groupsFor, isAlphabetSkill, withoutAlphabet,
   type PhonicsCheckRow, type CarriedSheet, type MissedSheet, type PhonicsMark, type LatestBySkill, type PhonicsBand, type PhonicsSkill,
 } from '@/lib/phonics'
-import { loadPhonicsChecks, savePhonicsCheck, deletePhonicsCheck } from '@/lib/phonicsData'
+import { loadPhonicsChecks, savePhonicsCheck, deletePhonicsCheck, movePhonicsCheck } from '@/lib/phonicsData'
+import { useTeachers } from '@/hooks/useData'
+import { AttemptList, MoveCheckDialog, checkSummary } from '@/components/reading/PhonicsAttempts'
 import { useAlphabetSkips, setAlphabetSkip, phonicsClassKey } from '@/lib/phonicsClassSettings'
 import { phonicsSheetsHtml, printWordSheet } from '@/lib/phonicsPrint'
-import { BAND_TONE, BAND_CHIP, BAND_TEXT, BAND_DOT, BAND_RANGE, MARK_TILE, MARK_SOLID, MARK_LABEL, fmtShort } from '@/components/reading/phonicsTones'
+import { BAND_TONE, BAND_CHIP, BAND_TEXT, BAND_DOT, BAND_RANGE, MARK_TILE, MARK_SOLID, MARK_LABEL, fmtShort, fmtLong } from '@/components/reading/phonicsTones'
 import PhonicsCellDetail from '@/components/reading/PhonicsCellDetail'
 import StudentProgressGrid from '@/components/reading/PhonicsProgress'
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, ClipboardCheck, Download, ExternalLink, Loader2, Minus, Pencil, Printer, RotateCcw, Trash2, X } from 'lucide-react'
@@ -48,6 +50,7 @@ export default function PhonicsView({ students, loading, lang, grade, englishCla
   initialMode?: 'student' | 'assess'
 }) {
   const { confirmDialog, showToast } = useApp()
+  const { teachers } = useTeachers()
   const { skips, loaded: skipsLoaded } = useAlphabetSkips()
   const skipAlphabet = skips.has(phonicsClassKey(grade, englishClass))
   const sheets = useMemo(() => classSkills(skipAlphabet), [skipAlphabet])
@@ -61,6 +64,8 @@ export default function PhonicsView({ students, loading, lang, grade, englishCla
   // the page itself (masthead, ⌘K, Back, reload; lib/unsaved.ts).
   useUnsaved(dirty)
   const [open, setOpen] = useState<{ sid: string; skill: string; checkId?: string } | null>(null)
+  // A check keyed in under the wrong student, being moved to the right one.
+  const [moving, setMoving] = useState<PhonicsCheckRow | null>(null)
   // The sheets ticked for the next check. Remembered: a teacher checking a
   // class on digraphs does not re-tick them fifteen times.
   const [selected, setSelected] = useState<string[]>(() => {
@@ -101,6 +106,41 @@ export default function PhonicsView({ students, loading, lang, grade, englishCla
   })) as Record<string, Record<string, number | null>>, [students, byStudent])
 
   const student = students.find(s => s.id === studentId) || null
+  const nameOf = (sid: string) => students.find(s => s.id === sid)?.english_name || ''
+
+  // The whole sitting goes: every sheet read that day, not just one. The
+  // confirm names the student, the date and each sheet so a teacher can see
+  // it is the one they mean.
+  const deleteCheck = async (c: PhonicsCheckRow) => {
+    const name = nameOf(c.student_id)
+    const ok = await confirmDialog({
+      title: lang === 'ko' ? `${name}의 점검을 삭제할까요?` : `Delete ${name}’s check from ${fmtLong(c.date, lang)}?`,
+      message: lang === 'ko'
+        ? `${checkSummary(c, lang)}\n\n이 날 읽은 모든 시트가 진전, 히트맵, 반 평균에서 지워집니다. 되돌릴 수 없습니다. 다른 학생에게 잘못 입력했다면 삭제 대신 '다른 학생으로'를 쓰세요.`
+        : `${checkSummary(c, lang)}\n\nEvery sheet read that day leaves ${name}’s progress, the heat map and the class averages. This cannot be undone. Keyed in under the wrong student? Use Wrong student instead to move it without re-entering.`,
+      confirmLabel: lang === 'ko' ? '삭제' : 'Delete check', danger: true,
+    })
+    if (!ok) return
+    const err = await deletePhonicsCheck(c.id, name)
+    if (err) { showToast(`Error: ${err}`); return }
+    if (editing?.id === c.id) { setEditing(null); setDirty(false) }
+    setOpen(null)
+    showToast(lang === 'ko' ? `${name}의 점검을 삭제했습니다` : `Deleted ${name}’s check from ${fmtLong(c.date, lang)}`)
+    await reload()
+  }
+  const moveCheck = async (c: PhonicsCheckRow, to: Student) => {
+    const from = nameOf(c.student_id)
+    const err = await movePhonicsCheck(c.id, to.id, from, to.english_name)
+    if (err) { showToast(`Error: ${err}`); return }
+    setMoving(null); setOpen(null)
+    if (editing?.id === c.id) { setEditing(null); setDirty(false) }
+    showToast(lang === 'ko' ? `${to.english_name}에게 옮겼습니다` : `Moved to ${to.english_name}`, { action: { label: lang === 'ko' ? '되돌리기' : 'Undo', onClick: async () => {
+      const back = await movePhonicsCheck(c.id, c.student_id, to.english_name, from)
+      if (back) showToast(`Error: ${back}`)
+      await reload()
+    } } })
+    await reload()
+  }
 
   const guardedSwitch = async (next: () => void) => {
     if (dirty) {
@@ -207,6 +247,16 @@ export default function PhonicsView({ students, loading, lang, grade, englishCla
               </div>
             </div>
             <StudentProgressGrid student={student} checks={byStudent[student.id] || []} lang={lang} onCell={(skill, checkId) => setOpen({ sid: student.id, skill, checkId })} />
+            {(byStudent[student.id] || []).length > 0 && (
+              <div className="mt-6" data-guide="reading.phonics.attempts">
+                <div className="flex items-baseline justify-between gap-3 flex-wrap mb-2">
+                  <p className="eyebrow">{lang === 'ko' ? '점검 기록' : 'Each check'}</p>
+                  <p className="text-[length:calc(12px*var(--ts))] text-ink-3">{lang === 'ko' ? '실수로 입력했거나 다른 학생에게 입력했다면 여기서 고치세요.' : 'Entered by mistake, or under the wrong student? Fix it here.'}</p>
+                </div>
+                <AttemptList checks={byStudent[student.id] || []} teachers={teachers} lang={lang}
+                  onEdit={(c) => startCheck(student.id, c.skills, c)} onMove={setMoving} onDelete={deleteCheck} />
+              </div>
+            )}
           </section>
         </div>
       ) : (
@@ -218,13 +268,10 @@ export default function PhonicsView({ students, loading, lang, grade, englishCla
           onPrev={() => guardedSwitch(() => nextStudent(-1))} onNext={() => guardedSwitch(() => nextStudent(1))}
           onCancelEdit={() => { setEditing(null); setDirty(false) }}
           onSaved={async (andNext) => { setDirty(false); setEditing(null); await reload(); if (andNext) nextStudent(1) }}
+          onUndone={reload}
           onEdit={(c) => startCheck(student.id, c.skills, c)}
           onProgress={() => showStudent(student.id)}
-          onDelete={async (c) => {
-            const ok = await confirmDialog({ title: lang === 'ko' ? '점검 기록 삭제' : 'Delete this check?', message: lang === 'ko' ? `${c.date}의 파닉스 점검을 삭제합니다. 되돌릴 수 없습니다.` : `The phonics check from ${c.date} will be deleted. This cannot be undone.`, confirmLabel: lang === 'ko' ? '삭제' : 'Delete', danger: true })
-            if (!ok) return
-            await deletePhonicsCheck(c.id, student.english_name); await reload()
-          }} />
+          teachers={teachers} onMove={setMoving} onDelete={deleteCheck} />
       )}
 
       {open && (() => {
@@ -232,8 +279,14 @@ export default function PhonicsView({ students, loading, lang, grade, englishCla
         return s ? (
           <PhonicsCellDetail student={s} skill={open.skill} checks={byStudent[s.id] || []} lang={lang} initialCheckId={open.checkId} onClose={() => setOpen(null)}
             onRecheck={() => startCheck(open.sid, [open.skill])}
-            onEdit={(c) => startCheck(open.sid, c.skills, c)} />
+            onEdit={(c) => startCheck(open.sid, c.skills, c)}
+            onMove={(c) => { setOpen(null); setMoving(c) }} onDelete={deleteCheck} />
         ) : null
+      })()}
+
+      {moving && (() => {
+        const from = students.find(x => x.id === moving.student_id)
+        return from ? <MoveCheckDialog check={moving} from={from} students={students} lang={lang} onClose={() => setMoving(null)} onMove={(to) => moveCheck(moving, to)} /> : null
       })()}
     </div>
   )
@@ -371,7 +424,7 @@ export function HeatMap({ skills, students, latestByStudent, trendByStudent, lan
 
 // ─── Checking one student ────────────────────────────────────────
 
-function AssessPanel({ sheets, student, students, lang, latest, history, lastDates, selected, onSelect, editing, recheck, onRecheck, onDirty, onPick, onPrev, onNext, onCancelEdit, onSaved, onEdit, onDelete, onProgress }: {
+function AssessPanel({ sheets, student, students, lang, latest, history, lastDates, selected, onSelect, editing, recheck, onRecheck, onDirty, onPick, onPrev, onNext, onCancelEdit, onSaved, onUndone, onEdit, onDelete, onMove, onProgress, teachers }: {
   /** The class's sheets: the picker offers only these. */
   sheets: PhonicsSkill[]
   student: Student; students: Student[]; lang: Lang; latest: LatestBySkill; history: PhonicsCheckRow[]; lastDates: Record<string, string | null>
@@ -379,7 +432,8 @@ function AssessPanel({ sheets, student, students, lang, latest, history, lastDat
   /** Missed before: only the words missed on the latest result of each sheet. */
   recheck: boolean; onRecheck: (on: boolean) => void
   onDirty: (d: boolean) => void; onPick: (sid: string) => void; onPrev: () => void; onNext: () => void
-  onCancelEdit: () => void; onSaved: (andNext: boolean) => Promise<void>; onEdit: (c: PhonicsCheckRow) => void; onDelete: (c: PhonicsCheckRow) => void; onProgress: () => void
+  onCancelEdit: () => void; onSaved: (andNext: boolean) => Promise<void>; onUndone: () => Promise<void>; onEdit: (c: PhonicsCheckRow) => void; onDelete: (c: PhonicsCheckRow) => void; onProgress: () => void
+  onMove: (c: PhonicsCheckRow) => void; teachers: Teacher[]
 }) {
   const { currentTeacher, showToast, promptDialog } = useApp()
   const missed = useMemo(() => missedBefore(latest, history, sheets), [latest, history, sheets])
@@ -467,13 +521,21 @@ function AssessPanel({ sheets, student, students, lang, latest, history, lastDat
     if (unready) { showToast(unready); return }
     setSaving(true)
     const input = recheck ? foldRecheck() : { skills, results: marks, heard, observations }
-    const { error } = await savePhonicsCheck({ student_id: student.id, date, assessed_by: currentTeacher?.id || null, ...input, notes }, editing?.id, student.english_name)
+    const { id: savedId, error } = await savePhonicsCheck({ student_id: student.id, date, assessed_by: currentTeacher?.id || null, ...input, notes }, editing?.id, student.english_name)
     setSaving(false)
     if (error) { showToast(`Error: ${error}`); return }
     // A sheet with nothing marked is not saved: not started is not a 0.
     const empty = recheck ? 0 : skills.filter(id => Object.keys(marks[id] || {}).length === 0).length
     const left = empty ? (lang === 'ko' ? ` · 표시 없는 시트 ${empty}개 제외` : ` · ${empty} ${empty === 1 ? 'sheet' : 'sheets'} with nothing marked left out`) : ''
-    showToast((editing ? (lang === 'ko' ? '점검 수정됨' : `Check updated for ${student.english_name}`) : (lang === 'ko' ? '파닉스 점검 저장됨' : `Phonics check saved for ${student.english_name}`)) + left)
+    // A new check can be taken straight back: the slip names the student, so
+    // a check saved under the wrong name is caught here, before anyone looks.
+    const who = student.english_name
+    const undo = !editing && savedId ? { label: lang === 'ko' ? '되돌리기' : 'Undo', onClick: async () => {
+      const err = await deletePhonicsCheck(savedId, who)
+      showToast(err ? `Error: ${err}` : (lang === 'ko' ? `${who}의 점검을 지웠습니다` : `Removed the check saved for ${who}`))
+      await onUndone()
+    } } : undefined
+    showToast((editing ? (lang === 'ko' ? '점검 수정됨' : `Check updated for ${who}`) : (lang === 'ko' ? `${who} 파닉스 점검 저장됨` : `Phonics check saved for ${who}`)) + left, { action: undo })
     setMarks({}); setHeard({}); setObservations({}); setNotes('')
     await onSaved(andNext)
   }
@@ -543,20 +605,13 @@ function AssessPanel({ sheets, student, students, lang, latest, history, lastDat
             </div>
             <div className="flex items-center gap-3 mt-2 text-[length:calc(11.5px*var(--ts))]">
               <button onClick={onProgress} className="text-accent hover:underline">{lang === 'ko' ? '시도별 진전 보기 →' : 'Progress across attempts →'}</button>
-              <details className="min-w-0">
-                <summary className="text-ink-3 cursor-pointer hover:text-ink">{history.length} {lang === 'ko' ? '회 점검' : history.length === 1 ? 'check' : 'checks'}</summary>
-                <ul className="mt-1.5 divide-y divide-rule">
-                  {history.map(c => (
-                    <li key={c.id} className="py-1.5 flex items-center gap-3 text-[length:calc(12px*var(--ts))]">
-                      <span className="text-ink-2 w-20 shrink-0">{fmtShort(c.date, lang)}</span>
-                      <span className="flex-1 min-w-0 text-ink-3 truncate">{scoreCheck(c).map(s => `${phonicsSkill(s.skill)?.short} ${scoreText(s)}`).join(' · ')}</span>
-                      <button onClick={() => onEdit(c)} className="text-ink-3 hover:text-ink" title={lang === 'ko' ? '수정' : 'Edit'}><Pencil size={12} /></button>
-                      <button onClick={() => onDelete(c)} className="text-ink-3 hover:text-bad" title={lang === 'ko' ? '삭제' : 'Delete'}><Trash2 size={12} /></button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
             </div>
+            <details className="mt-2 group">
+              <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer inline-flex items-center gap-1.5 h-7 px-2.5 rounded border border-rule-2 bg-surface text-[length:calc(12px*var(--ts))] text-ink-2 hover:text-ink hover:border-ink-3">
+                <Pencil size={11} /> {history.length} {lang === 'ko' ? '회 점검 · 수정, 다른 학생으로 옮기기, 삭제' : `${history.length === 1 ? 'check' : 'checks'} saved · edit, move to the right student or delete`}
+              </summary>
+              <div className="mt-2"><AttemptList checks={history} teachers={teachers} lang={lang} onEdit={onEdit} onMove={onMove} onDelete={onDelete} /></div>
+            </details>
           </div>
         )}
 
@@ -623,6 +678,8 @@ function AssessPanel({ sheets, student, students, lang, latest, history, lastDat
         <div className="sticky bottom-[var(--tabbar-h,0px)] mt-5 -mx-2 px-2 py-3 bg-paper/95 backdrop-blur border-t border-rule-2 flex items-center gap-3 flex-wrap">
           <span className="text-[length:calc(12.5px*var(--ts))] text-ink-2 tabular-nums">{skills.length} {lang === 'ko' ? '시트' : skills.length === 1 ? 'sheet' : 'sheets'} · <b className="text-ink">{halfText(totals.correct, totals.partial)}</b> / {totals.total} {lang === 'ko' ? '정답' : 'correct'}{totals.total - marked > 0 && <span className="text-ink-3"> · {totals.total - marked} {lang === 'ko' ? '미읽음' : 'not read'}</span>}</span>
           <div className="ml-auto flex items-center gap-2">
+            {editing && <button onClick={() => onDelete(editing)} className="h-9 px-3 rounded border border-bad/40 text-[length:calc(13px*var(--ts))] text-bad hover:bg-bad/10 inline-flex items-center gap-1.5"><Trash2 size={13} /> {lang === 'ko' ? '점검 삭제' : 'Delete check'}</button>}
+            {editing && <button onClick={() => onMove(editing)} className="h-9 px-3 rounded border border-rule-2 text-[length:calc(13px*var(--ts))] text-ink-2 hover:text-ink">{lang === 'ko' ? '다른 학생으로' : 'Wrong student'}</button>}
             {editing && <button onClick={onCancelEdit} className="h-9 px-3 rounded border border-rule-2 text-[length:calc(13px*var(--ts))] text-ink-2 hover:text-ink">{lang === 'ko' ? '수정 취소' : 'Cancel edit'}</button>}
             <button onClick={() => save(false)} disabled={saving} aria-disabled={unready ? true : undefined} title={unready || undefined} className={`h-9 max-sm:h-11 px-4 rounded bg-accent text-white text-[length:calc(13px*var(--ts))] font-semibold disabled:opacity-60 inline-flex items-center gap-1.5 ${unready ? 'opacity-40 cursor-not-allowed' : 'hover:bg-accent-hover'}`} data-guide="reading.phonics.save">{saving && <Loader2 size={13} className="animate-spin" />}{editing ? (lang === 'ko' ? '수정 저장' : 'Save changes') : (lang === 'ko' ? '저장' : 'Save check')}</button>
             {!editing && idx < students.length - 1 && <button onClick={() => save(true)} disabled={saving} aria-disabled={unready ? true : undefined} title={unready || undefined} className={`h-9 max-sm:h-11 px-4 rounded border border-ink text-[length:calc(13px*var(--ts))] font-semibold text-ink disabled:opacity-60 ${unready ? 'opacity-40 cursor-not-allowed' : 'hover:bg-paper-2'}`}>{lang === 'ko' ? '저장 후 다음 학생' : 'Save and next student'}</button>}

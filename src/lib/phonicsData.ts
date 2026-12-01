@@ -94,6 +94,14 @@ export async function deletePhonicsCheck(id: string, studentName = ''): Promise<
   return null
 }
 
+/** For a check keyed in under the wrong student: the whole sitting moves, marks and all. */
+export async function movePhonicsCheck(id: string, toStudentId: string, fromName = '', toName = ''): Promise<string | null> {
+  const { error } = await supabase.from('phonics_checks').update({ student_id: toStudentId, updated_at: new Date().toISOString() }).eq('id', id)
+  if (error) return error.message
+  logActivity('edited', `Phonics check moved: ${fromName} → ${toName}`, { path: '/reading' })
+  return null
+}
+
 function normalize(r: any): PhonicsCheckRow {
   const obj = (v: any) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
   return {
