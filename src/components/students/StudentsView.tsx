@@ -1,6 +1,5 @@
 'use client'
 
-import { reviewReason } from '@/lib/reviewReason'
 import Loading from '@/components/brand/Loading'
 import { logActivity } from '@/lib/activity'
 import { useState, useEffect, useMemo, useRef } from 'react'
@@ -638,7 +637,9 @@ function ReviewQueue({ students, onComplete }: { students: Student[]; onComplete
           <tbody>
             {flagged.map(s => {
               const edit = getEdit(s.id)
-              const reason = reviewReason(s.notes)
+              // Extract reason from notes (last ⚠️ line)
+              const reasonMatch = (s.notes || '').match(/⚠️ Needs review[^:]*:\s*(.+?)$/m)
+              const reason = reasonMatch ? reasonMatch[1] : ''
               return (
                 <tr key={s.id} className="border-t border-warn/30 hover:bg-warn-soft/50">
                   <td className="px-3 py-2 font-medium text-ink">{s.korean_name}</td>
@@ -674,7 +675,7 @@ function ReviewQueue({ students, onComplete }: { students: Student[]; onComplete
                       {ENGLISH_CLASSES.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </td>
-                  <td className="px-3 py-2 text-[length:calc(11.5px*var(--ts))] text-ink-2 max-w-[320px] whitespace-normal">{reason}</td>
+                  <td className="px-3 py-2 text-[length:calc(11.5px*var(--ts))] text-ink-2 max-w-[180px] truncate" title={reason}>{reason}</td>
                   <td className="px-3 py-1.5 text-right">
                     <button onClick={() => saveAndClear(s)} disabled={saving === s.id}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[length:calc(11.5px*var(--ts))] font-medium bg-accent text-white hover:bg-accent-hover disabled:opacity-40 transition-all whitespace-nowrap">
