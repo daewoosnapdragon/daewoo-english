@@ -156,17 +156,18 @@ dup AS (
     )
 ),
 mine AS (
-  SELECT d.id, sg.domain, sg.calculated_grade
+  -- A grade can sit in either column: calculated_grade (worked out) or final_grade (typed in or imported).
+  SELECT d.id, sg.domain, COALESCE(sg.final_grade, sg.calculated_grade) AS score
   FROM dup d
   JOIN semester_grades sg ON sg.student_id = d.id
   JOIN semesters s ON s.id = sg.semester_id
-  WHERE s.name = 'Fall 2025' AND s.academic_year = '2025-2026'
+  WHERE s.name = 'Fall 2025' AND s.academic_year = '2025-2026' AND sg.domain <> 'overall'
 )
 SELECT d.english_name, d.korean_name, d.grade, d.english_class, d.id,
-  (SELECT string_agg(m.domain || ' ' || m.calculated_grade, ', ' ORDER BY m.domain) FROM mine m WHERE m.id = d.id) AS fall_2025_on_record,
+  (SELECT string_agg(m.domain || ' ' || COALESCE(m.score::text, 'blank'), ', ' ORDER BY m.domain) FROM mine m WHERE m.id = d.id) AS fall_2025_on_record,
   (SELECT string_agg(x.label || ' (' || x.n || '/5)', '; ')
      FROM (SELECT fp.label, COUNT(*) AS n
-           FROM mine m JOIN fp ON fp.domain = m.domain AND abs(fp.val - m.calculated_grade) < 0.051
+           FROM mine m JOIN fp ON fp.domain = m.domain AND abs(fp.val - m.score) < 0.051
            WHERE m.id = d.id GROUP BY fp.label HAVING COUNT(*) >= 3) x) AS scores_belong_to
 FROM dup d
 ORDER BY lower(d.korean_name), d.grade, d.english_name;
