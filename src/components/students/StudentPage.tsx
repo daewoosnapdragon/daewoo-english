@@ -31,6 +31,7 @@ import { CWPM_BENCHMARKS } from '@/components/reading/ReadingLevelsView'
 import PhonicsSummary from '@/components/reading/PhonicsSummary'
 import { loadLevelTestReadingRecords, mergeReadingRecords } from '@/lib/readingRecords'
 import { itemsForDomain, touchesDomain } from '@/lib/domainSplit'
+import { reviewReason } from '@/lib/reviewReason'
 
 // ─── Student page ────────────────────────────────────────────────
 // One address per student, /students/<id>. A rail on the left holds the
@@ -243,7 +244,7 @@ export default function StudentPage({ studentId }: { studentId: string }) {
       <Link href="/students" className="inline-flex items-center gap-1.5 text-[length:calc(12.5px*var(--ts))] text-ink-3 hover:text-ink mb-4"><ArrowLeft size={13} />{lang === 'ko' ? '학생 명단' : 'Students'}</Link>
       {student.needs_review && (
         <div className="mb-4 px-4 py-2.5 bg-warn-soft border border-rule rounded flex items-center justify-between gap-3 text-[length:calc(13px*var(--ts))] text-warn">
-          <span>{lang === 'ko' ? '명단 업로드 시 검토 대상으로 표시된 학생입니다. 정보를 확인하세요.' : 'Flagged for review during roster upload. Check the details are right.'}</span>
+          <span>{reviewReason(student.notes) || (lang === 'ko' ? '검토 대상으로 표시된 학생입니다. 정보를 확인하세요.' : 'Flagged for review. Check the details are right.')}</span>
           <button onClick={async () => { const { error } = await supabase.from('students').update({ needs_review: false }).eq('id', student.id); if (!error) { showToast('Review flag cleared'); logActivity('edited', `Review flag cleared · ${student.english_name}`); load() } }} className="h-7 px-3 rounded bg-warn text-white text-[length:calc(12px*var(--ts))] font-semibold whitespace-nowrap">{lang === 'ko' ? '검토 완료' : 'Mark reviewed'}</button>
         </div>
       )}
