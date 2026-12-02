@@ -14,27 +14,13 @@ import {
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import Overlay from '@/components/ui/Overlay'
+import { matchRoster, rosterChanges, type RosterFileRow, type RosterRowStatus, type RosterMatchRow } from '@/lib/rosterMatch'
 
 // ─── Types ──────────────────────────────────────────────────────────
 
-interface ParsedRow {
-  korean_name: string
-  grade: number
-  korean_class: string
-  class_number: number
-  english_name?: string
-}
-
-type RowStatus = 'match' | 'changed' | 'new' | 'ambiguous'
-
-interface ComparisonRow {
-  status: RowStatus
-  parsed: ParsedRow
-  existing?: Student
-  candidates?: Student[]
-  changes: string[]
-  include: boolean
-}
+type ParsedRow = RosterFileRow
+type RowStatus = RosterRowStatus
+type ComparisonRow = RosterMatchRow<Student>
 
 interface MissingStudent {
   student: Student
@@ -148,39 +134,9 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
   // ─── Matching ────────────────────────────────────────────────────
 
   const runComparison = useCallback((parsed: ParsedRow[]) => {
-    const active = existingStudents.filter(s => s.is_active)
-    const matchedIds = new Set<string>()
-    const results: ComparisonRow[] = []
-
-    for (const row of parsed) {
-      // Match: same korean_name AND DB grade within ±1 of file grade
-      const candidates = active.filter(s =>
-        s.korean_name === row.korean_name &&
-        Math.abs(s.grade - row.grade) <= 1 &&
-        !matchedIds.has(s.id)
-      )
-
-      if (candidates.length === 0) {
-        results.push({ status: 'new', parsed: row, changes: [], include: true })
-      } else if (candidates.length === 1) {
-        const match = candidates[0]
-        matchedIds.add(match.id)
-        const changes: string[] = []
-        if (match.grade !== row.grade) changes.push(`Grade ${match.grade}→${row.grade}`)
-        if (match.korean_class !== row.korean_class) changes.push(`반 ${match.korean_class}→${row.korean_class}`)
-        if (match.class_number !== row.class_number) changes.push(`# ${match.class_number}→${row.class_number}`)
-        results.push({ status: changes.length > 0 ? 'changed' : 'match', parsed: row, existing: match, changes, include: true })
-      } else {
-        results.push({ status: 'ambiguous', parsed: row, candidates, changes: [], include: true })
-      }
-    }
-
-    // Missing: in DB but not matched, only for grades in this upload
-    const uploadGrades = new Set(parsed.map(p => p.grade))
-    const missingStudents = active
-      .filter(s => !matchedIds.has(s.id) && (uploadGrades.has(s.grade) || uploadGrades.has(s.grade + 1)))
-      .map(s => ({ student: s, deactivate: false }))
-
+    // Never by name alone: two students can share one (e.g. 박서준 in grade 1 and grade 2).
+    const { rows: results, missing: unmatched } = matchRoster(parsed, existingStudents)
+    const missingStudents = unmatched.map(s => ({ student: s, deactivate: false }))
     setComparison(results)
     setMissing(missingStudents)
   }, [existingStudents])
@@ -217,10 +173,7 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
       if (studentId === 'new') return { ...r, status: 'new' as RowStatus, existing: undefined, candidates: undefined, changes: [] }
       const match = r.candidates?.find(s => s.id === studentId)
       if (!match) return r
-      const changes: string[] = []
-      if (match.grade !== r.parsed.grade) changes.push(`Grade ${match.grade}→${r.parsed.grade}`)
-      if (match.korean_class !== r.parsed.korean_class) changes.push(`반 ${match.korean_class}→${r.parsed.korean_class}`)
-      if (match.class_number !== r.parsed.class_number) changes.push(`# ${match.class_number}→${r.parsed.class_number}`)
+      const changes = rosterChanges(match, r.parsed)
       return { ...r, status: 'changed' as RowStatus, existing: match, candidates: undefined, changes }
     }))
   }
@@ -233,7 +186,13 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
 
     const toUpdate = comparison.filter(r => r.include && (r.status === 'changed' || r.status === 'match') && r.existing)
     const toAdd = comparison.filter(r => r.include && r.status === 'new')
-    const toDeactivate = missing.filter(m => m.deactivate)
+    const toDeactivate = shownMissing.filter(m => m.deactivate)
+    const ids = toUpdate.map(r => r.existing!.id)
+    if (new Set(ids).size !== ids.length) {
+      setProcessing(false); setStep('review')
+      showToast('Two rows are matched to the same student. Pick a different record or "Add as new" for one of them.', { tone: 'error' })
+      return
+    }
     const total = toUpdate.length + toAdd.length + toDeactivate.length
     setProgress({ done: 0, total, errors: [] })
     let done = 0
@@ -322,6 +281,9 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
 
   const filtered = useMemo(() => filterStatus === 'all' ? comparison : comparison.filter(r => r.status === filterStatus), [comparison, filterStatus])
   const hasUnresolved = comparison.some(r => r.status === 'ambiguous')
+  // Records already taken by a row: one record is one child, so it can't be picked twice or deactivated.
+  const usedIds = useMemo(() => new Set(comparison.filter(r => r.existing).map(r => r.existing!.id)), [comparison])
+  const shownMissing = useMemo(() => missing.filter(m => !usedIds.has(m.student.id)), [missing, usedIds])
 
   // ─── Render ──────────────────────────────────────────────────────
 
@@ -416,14 +378,18 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
                             {row.status === 'ambiguous' ? (
                               <td colSpan={3} className="px-3 py-2">
                                 <div className="space-y-1">
-                                  {row.candidates?.map(c => (
-                                    <button key={c.id} onClick={() => resolveAmbiguous(gIdx, c.id)}
-                                      className="block w-full text-left px-2 py-1.5 rounded border border-bad/30 hover:bg-bad-soft text-[length:calc(11.5px*var(--ts))]">
-                                      <span className="font-medium">{c.english_name}</span>
-                                      <span className="text-text-tertiary ml-1">Gr{c.grade} {c.korean_class}#{c.class_number}</span>
-                                      <span className="ml-1 px-1.5 py-0.5 rounded text-[length:calc(11.5px*var(--ts))] font-bold" style={{ backgroundColor: classToColor(c.english_class), color: classToTextColor(c.english_class) }}>{c.english_class}</span>
-                                    </button>
-                                  ))}
+                                  {row.candidates?.map(c => {
+                                    const taken = usedIds.has(c.id)
+                                    return (
+                                      <button key={c.id} onClick={() => resolveAmbiguous(gIdx, c.id)} disabled={taken}
+                                        className="block w-full text-left px-2 py-1.5 rounded border border-bad/30 hover:bg-bad-soft disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent text-[length:calc(11.5px*var(--ts))]">
+                                        <span className="font-medium">{c.english_name}</span>
+                                        <span className="text-text-tertiary ml-1">Gr{c.grade} {c.korean_class}#{c.class_number}</span>
+                                        <span className="ml-1 px-1.5 py-0.5 rounded text-[length:calc(11.5px*var(--ts))] font-bold" style={{ backgroundColor: classToColor(c.english_class), color: classToTextColor(c.english_class) }}>{c.english_class}</span>
+                                        {taken && <span className="ml-1 text-text-tertiary">· already matched to another row</span>}
+                                      </button>
+                                    )
+                                  })}
                                   <button onClick={() => resolveAmbiguous(gIdx, 'new')} className="block w-full text-left px-2 py-1.5 rounded border border-good/30 hover:bg-good-soft text-[length:calc(11.5px*var(--ts))] text-good font-medium inline-flex items-center gap-1"><Plus size={11} aria-hidden /> Add as new</button>
                                 </div>
                               </td>
@@ -455,16 +421,16 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
               </div>
 
               {/* Missing students */}
-              {missing.length > 0 && (
+              {shownMissing.length > 0 && (
                 <div className="mt-4 border border-border rounded-xl overflow-hidden">
                   <div className="px-4 py-3 bg-surface-alt border-b border-border">
-                    <p className="text-[length:calc(12px*var(--ts))] font-semibold text-ink">{missing.length} in DB but not in files</p>
+                    <p className="text-[length:calc(12px*var(--ts))] font-semibold text-ink">{shownMissing.length} in DB but not in files</p>
                     <p className="text-[length:calc(11.5px*var(--ts))] text-text-tertiary">Check to deactivate. Unchecked = left alone.</p>
                   </div>
                   <div className="max-h-[200px] overflow-y-auto">
-                    {missing.map((m, i) => (
+                    {shownMissing.map(m => (
                       <div key={m.student.id} className="flex items-center gap-3 px-4 py-2 border-t border-border first:border-t-0 text-[length:calc(12px*var(--ts))]">
-                        <input type="checkbox" checked={m.deactivate} onChange={() => setMissing(prev => prev.map((x, j) => j === i ? { ...x, deactivate: !x.deactivate } : x))} />
+                        <input type="checkbox" checked={m.deactivate} onChange={() => setMissing(prev => prev.map(x => x.student.id === m.student.id ? { ...x, deactivate: !x.deactivate } : x))} />
                         <span className="font-medium">{m.student.english_name}</span>
                         <span className="text-text-tertiary">{m.student.korean_name} · Gr{m.student.grade} {m.student.korean_class}#{m.student.class_number}</span>
                         <span className="px-1.5 py-0.5 rounded-full text-[length:calc(11.5px*var(--ts))] font-bold" style={{ backgroundColor: classToColor(m.student.english_class), color: classToTextColor(m.student.english_class) }}>{m.student.english_class}</span>
@@ -477,7 +443,7 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
               {/* Apply bar */}
               <div className="flex items-center justify-between mt-5 pt-4 border-t border-border">
                 <p className="text-[length:calc(11.5px*var(--ts))] text-text-tertiary">
-                  {comparison.filter(r => r.include && r.status === 'changed').length} update · {comparison.filter(r => r.include && r.status === 'new').length} add · {missing.filter(m => m.deactivate).length} deactivate · {comparison.filter(r => r.include && r.status === 'match').length} no change
+                  {comparison.filter(r => r.include && r.status === 'changed').length} update · {comparison.filter(r => r.include && r.status === 'new').length} add · {shownMissing.filter(m => m.deactivate).length} deactivate · {comparison.filter(r => r.include && r.status === 'match').length} no change
                 </p>
                 <div className="flex items-center gap-3">
                   <button onClick={onClose} className="px-4 py-2 rounded-lg text-[length:calc(12px*var(--ts))] font-medium hover:bg-surface-alt">Cancel</button>
@@ -502,7 +468,7 @@ export default function RosterUploadModal({ existingStudents, onComplete, onClos
 
           {/* ─── Done ─── */}
           {step === 'done' && (
-            <DoneStep comparison={comparison} missing={missing} progress={progress} onComplete={onComplete} />
+            <DoneStep comparison={comparison} missing={shownMissing} progress={progress} onComplete={onComplete} />
           )}
         </div>
       </div>
