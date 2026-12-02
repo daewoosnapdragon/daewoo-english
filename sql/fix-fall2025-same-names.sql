@@ -22,6 +22,11 @@
 -- comment) to the right child and fills the missing scores from the file.
 -- All-or-nothing: if anything is not as expected, nothing changes and the
 -- error says why.
+--
+-- RUN LOG (2 Dec 2026): an earlier version of step 2 already ran — it moved
+-- the Kim Woo Bin and Lee Ji Ahn grades and filled the Sunflower Kim Woo
+-- Bin, Danielle and grade-4 Lee Hyun Jun. Step 2 below now stops on its
+-- guard. Only step 2b (the two comments and the Marigold Leo) was left.
 
 -- Step 1 (read-only): what these records hold for Fall 2025 now.
 WITH who(id, label) AS (VALUES
@@ -106,3 +111,38 @@ BEGIN
   RAISE NOTICE 'Done: Bin and grade-3 Lee Ji Ahn have their report cards back; Fall 2025 scores filled for the Sunflower Kim Woo Bin, Danielle, grade-4 Lee Hyun Jun and the Marigold Leo.';
 END $$;
 -- Afterwards, run sql/check-fall2025-owners.sql again: every one of these should say (5/5) for their own name.
+
+-- Step 2b: what was left after the earlier step 2 ran.
+DO $$
+DECLARE
+  sem UUID;
+  woobin      UUID := '6dfb2392-d4b3-440e-a564-ec1aea862c57';  -- Kim Woo Bin, G3 Sunflower
+  woobin_bin  UUID := 'a704c3a5-1699-4232-83bf-38b620b94a74';  -- Kim Woo Bin (Bin), G3 Marigold
+  danielle    UUID := '70d98c32-c830-415f-a3ff-aa20121e1d27';  -- Lee Ji Ahn (Danielle), G2 Sunflower
+  jiahn_g3    UUID := '3125cd5d-f9a0-4dbc-84a2-3d3f63084f6f';  -- Lee Ji Ahn, G3 Camellia
+  leo_mari    UUID := 'b2fbeb84-6b5b-4333-a26b-42d5091dd428';  -- Kim Ha Jin (Leo), G2 Marigold
+  n INT;
+BEGIN
+  SELECT id INTO sem FROM semesters WHERE name = 'Fall 2025' AND academic_year = '2025-2026';
+  IF sem IS NULL THEN RAISE EXCEPTION 'Fall 2025 semester not found; nothing changed.'; END IF;
+  IF EXISTS (SELECT 1 FROM comments WHERE semester_id = sem AND student_id IN (woobin_bin, jiahn_g3)) THEN
+    RAISE EXCEPTION 'Bin or grade-3 Lee Ji Ahn already has a Fall 2025 comment; nothing changed.';
+  END IF;
+  IF EXISTS (SELECT 1 FROM semester_grades WHERE semester_id = sem AND student_id = leo_mari) THEN
+    RAISE EXCEPTION 'The Marigold Leo already has Fall 2025 grades; nothing changed.';
+  END IF;
+
+  UPDATE comments SET student_id = woobin_bin WHERE student_id = woobin AND semester_id = sem;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'Kim Woo Bin: expected 1 comment to move, found %; nothing changed.', n; END IF;
+
+  UPDATE comments SET student_id = jiahn_g3 WHERE student_id = danielle AND semester_id = sem;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n <> 1 THEN RAISE EXCEPTION 'Lee Ji Ahn: expected 1 comment to move, found %; nothing changed.', n; END IF;
+
+  INSERT INTO semester_grades (student_id, semester_id, domain, final_grade) VALUES
+    (leo_mari, sem, 'reading', 70.9), (leo_mari, sem, 'phonics', 69.2), (leo_mari, sem, 'writing', 70.6),
+    (leo_mari, sem, 'speaking', 75.8), (leo_mari, sem, 'language', 78.7);
+
+  RAISE NOTICE 'Done: comments moved to Bin and grade-3 Lee Ji Ahn; Fall 2025 scores added for the Marigold Leo.';
+END $$;
