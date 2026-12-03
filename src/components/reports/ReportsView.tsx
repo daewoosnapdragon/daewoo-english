@@ -22,6 +22,8 @@ import { loadAssessmentWeights } from '@/lib/assessmentWeights'
 import { resolveStudentTeacher } from '@/lib/classTeacher'
 import { loadTeachers } from '@/lib/classTeacherData'
 import { commentChecks } from '@/lib/commentChecks'
+import { keepBeforePutBack } from '@/lib/commentHistory'
+import CommentHistory, { EarlierVersionsButton } from '@/components/reports/CommentHistory'
 import { letterRows, assessmentsUpTo, midtermAsOf, MIDTERM_MIN_PAPERS, noticings as buildNoticings, nextWithoutComment, rubricPieces, type LetterRow, type RubricPiece } from '@/lib/factSheet'
 import { codesFromAssessments } from '@/lib/taughtSkills'
 import { loadClassNa, loadGradeClassNa, saveClassNa, carryOverCandidates, assessmentCounts } from '@/lib/classNa'
@@ -452,6 +454,7 @@ function IndividualReport({ studentId, semesterId, semester, students, allSemest
   const [goesBy, setGoesBy] = useState<string | null>(null)
   const [calledDraft, setCalledDraft] = useState('')
   const [builderOpen, setBuilderOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const boxRef = useRef<HTMLTextAreaElement>(null)
   const [editingGrades, setEditingGrades] = useState(false)
   const [editGradeValues, setEditGradeValues] = useState<Record<string, string>>({})
@@ -773,6 +776,22 @@ function IndividualReport({ studentId, semesterId, semester, students, allSemest
   const rosterIdx = students.findIndex((x: any) => x.id === studentId)
   const nextUp = nextWithoutComment(students, studentId, hasComment) || (rosterIdx >= 0 && rosterIdx < students.length - 1 ? students[rosterIdx + 1] : null)
   const goNext = async () => { await persist(); if (nextUp && onSelectStudent) onSelectStudent(nextUp.id) }
+
+  // Earlier versions: what is in the box now is kept first, so putting back
+  // the wrong version can be undone from the same list.
+  const putBackVersion = async (text: string) => {
+    await persist()
+    const kept = await keepBeforePutBack({ studentId, semesterId, reportType: 'report_card', text: latest.current.comment, teacherId: currentTeacher?.id || null })
+    if (!kept) { showToast('Could not keep the current text, so nothing was changed.', { tone: 'error' }); return false }
+    setComment(text)
+    latest.current = { ...latest.current, comment: text }
+    pendingSave.current = true
+    await persist()
+    if (pendingSave.current) return false
+    showToast('Earlier version put back. The text it replaced is in Earlier versions.')
+    logActivity('edited', `Report card comment · earlier version put back · ${studentName}`)
+    return true
+  }
 
   // The grey line under the box.
   const hints = useMemo(() => data ? commentChecks({
@@ -1121,6 +1140,7 @@ function IndividualReport({ studentId, semesterId, semester, students, allSemest
                 <div className="print:hidden flex items-center justify-between gap-4 flex-wrap mt-3">
                   <div className="flex items-center gap-4 flex-wrap">
                   <button type="button" onClick={() => setBuilderOpen(true)} className="text-[length:calc(12px*var(--ts))] font-semibold text-accent underline underline-offset-[3px] hover:text-accent-hover py-1">Build a comment</button>
+                  <EarlierVersionsButton open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} />
                   <span className={`inline-flex items-center gap-1.5 text-[length:calc(11.5px*var(--ts))] ${saveState === 'error' ? 'text-warn' : 'text-[#64748b]'}`} aria-live="polite">
                     {saveState === 'saved' && savedAt ? <DrawnCheck key={savedAt} size={12} /> : null}
                     {saveState === 'saving' ? 'Saving…'
@@ -1139,6 +1159,9 @@ function IndividualReport({ studentId, semesterId, semester, students, allSemest
                 </div>
               ) : (
                 <div className="flex items-center gap-1.5 text-[length:calc(11.5px*var(--ts))] text-[#94a3b8] italic mt-2"><Lock size={11} /> Viewing {selectedClass}&apos;s report card — leave feedback in Review &amp; Approve.</div>
+              )}
+              {canEdit && historyOpen && (
+                <CommentHistory studentId={studentId} semesterId={semesterId} reportType="report_card" current={comment} canEdit={canEdit} onPutBack={putBackVersion} />
               )}
             </div>
             {canEdit && builderOpen && (
@@ -1857,16 +1880,37 @@ function ProgressReport({ studentId, semesterId, semester, students, allSemester
 
   useEffect(() => { loadReport() }, [loadReport])
 
-  const saveComment = async () => {
+  const saveComment = async (textOverride?: string): Promise<boolean> => {
+    const text = (textOverride ?? comment).trim()
     setSavingComment(true)
     const { error } = await supabase.from('comments').upsert({
-      student_id: studentId, semester_id: semesterId, report_type: 'progress_report', text: comment.trim(),
+      student_id: studentId, semester_id: semesterId, report_type: 'progress_report', text,
       is_skipped: commentSkipped, hide_comparison: hideComparison,
       created_by: currentTeacher?.id || null, updated_at: new Date().toISOString(),
     }, { onConflict: 'student_id,semester_id,report_type' })
     setSavingComment(false)
-    if (error) showToast(`Error: ${error.message}`)
-    else { showToast(commentSkipped ? 'Comment skipped' : 'Comment saved'); logActivity('saved', `Progress report comment · ${data?.student?.english_name || ''}`); setData((prev: any) => ({ ...prev, comment: comment.trim(), commentSkipped })) }
+    if (error) { showToast(`Error: ${error.message}`); return false }
+    if (textOverride === undefined) { showToast(commentSkipped ? 'Comment skipped' : 'Comment saved'); logActivity('saved', `Progress report comment · ${data?.student?.english_name || ''}`) }
+    setData((prev: any) => ({ ...prev, comment: text, commentSkipped }))
+    return true
+  }
+
+  // Earlier versions: keep what is saved and what is in the box now, then put the version back and save it.
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const putBackVersion = async (text: string) => {
+    const ko = lang === 'ko'
+    const saved = (data?.comment || '').trim()
+    for (const t of Array.from(new Set([saved, comment.trim()]))) {
+      if (!t) continue
+      if (!(await keepBeforePutBack({ studentId, semesterId, reportType: 'progress_report', text: t, teacherId: currentTeacher?.id || null }))) {
+        showToast(ko ? '지금 내용을 보관하지 못해 아무것도 바꾸지 않았습니다.' : 'Could not keep the current text, so nothing was changed.', { tone: 'error' }); return false
+      }
+    }
+    setComment(text)
+    if (!(await saveComment(text))) return false
+    showToast(ko ? '이전 버전으로 되돌렸습니다. 바뀌기 전 내용은 이전 버전에 있습니다.' : 'Earlier version put back. The text it replaced is in Earlier versions.')
+    logActivity('edited', `Progress report comment · earlier version put back · ${data?.student?.english_name || ''}`)
+    return true
   }
 
   // The class comparison on this student's report. Saved on its own, like the report card's switch.
@@ -2164,8 +2208,14 @@ function ProgressReport({ studentId, semesterId, semester, students, allSemester
         {canEdit && (
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <span className="text-[length:calc(11.5px*var(--ts))] text-ink-3">{commentSkipped ? (ko ? '인쇄본에 코멘트 칸이 없습니다.' : 'No comment on the printed report.') : chars > HALF_COMMENT_MAX ? (ko ? '반 페이지보다 깁니다: 이 학생은 전체 페이지로 인쇄됩니다.' : 'Longer than a half page holds, so this student prints on a full page.') : (ko ? `${HALF_COMMENT_MAX}자까지 반 페이지에 들어갑니다.` : `Up to ${HALF_COMMENT_MAX} characters fit on a half page.`)}</span>
-            <button onClick={saveComment} disabled={savingComment} className="px-4 py-1.5 rounded-lg text-[length:calc(12px*var(--ts))] font-medium bg-accent text-white hover:bg-accent-hover disabled:opacity-40">{savingComment ? (ko ? '저장 중…' : 'Saving…') : (ko ? '코멘트 저장' : 'Save comment')}</button>
+            <div className="flex items-center gap-4">
+              <EarlierVersionsButton open={historyOpen} onToggle={() => setHistoryOpen(o => !o)} ko={ko} />
+              <button onClick={() => saveComment()} disabled={savingComment} className="px-4 py-1.5 rounded-lg text-[length:calc(12px*var(--ts))] font-medium bg-accent text-white hover:bg-accent-hover disabled:opacity-40">{savingComment ? (ko ? '저장 중…' : 'Saving…') : (ko ? '코멘트 저장' : 'Save comment')}</button>
+            </div>
           </div>
+        )}
+        {canEdit && historyOpen && (
+          <CommentHistory studentId={studentId} semesterId={semesterId} reportType="progress_report" current={comment} canEdit={canEdit} onPutBack={putBackVersion} ko={ko} />
         )}
       </div>
     </div>
