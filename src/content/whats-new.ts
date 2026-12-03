@@ -24,6 +24,11 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 'comment-earlier-versions', date: '2026-12-03', title: 'Reports: get back a comment you replaced',
+    body: 'You can now undo a comment that was written over by mistake. Under the comment box on a report card or progress report, Earlier versions lists what the comment said before each change or deletion, with who saved it and when. Put this back restores one, and the text it replaces is kept in the same list. Versions are kept from today on, so a comment replaced before today cannot be brought back this way.',
+    path: '/reports', guide: 'report-cards',
+  },
+  {
     id: 'phonics-fix-checks', date: '2026-12-01', title: 'Phonics: delete a check, or move it to the right student',
     body: 'You can now fix a phonics check saved by mistake. On Reading → Phonics → Student progress, every check is listed under the grid with Edit, Wrong student and Delete. Wrong student moves the whole check, every word marked, to the student it belongs to, so nothing is keyed in again. Delete asks first and names the date and each sheet that will go. Right after you save, the slip names the student and has Undo, and the same buttons are on a check’s pop-up and while you edit it.',
     path: '/reading?tab=phonics', guide: 'reading',
