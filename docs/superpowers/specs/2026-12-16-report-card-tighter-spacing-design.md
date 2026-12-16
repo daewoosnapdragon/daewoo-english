@@ -10,19 +10,23 @@ it should become hard to read either.
 ## Goals
 - A long comment prints at a comfortable size: Ju Ahn's goes from 9px to
   about 13.5px (10pt).
-- Every other text size on the card stays the same. Only empty space shrinks.
+- Labels, names, comparison rows and the grading scale keep their text sizes.
+  Mostly empty space shrinks; only the three largest items (the title, the
+  overall grade ring and the big percent in each score box) get slightly
+  smaller.
 - Still exactly one page per student, in single and batch printing.
 
 ## Non-goals
 - No manual comment-size setting. With the extra room, the automatic size is
   readable, so we dropped the original idea of a per-student override.
 - No change to which sections appear, to the progress report, or to the
-  on-screen report card in the app (only what gets printed changes).
+  on-screen report card in the app. Only the printed card, and the print
+  preview that is built from it, changes.
 - No warning in the editor about comment length.
 
 ## Anti-goals
 - The comment gets cut off, or the card spills onto page 2.
-- Headings, scores or the grading scale get smaller text to make room.
+- Labels, names or the grading scale get smaller text to make room.
 
 ## Approaches considered
 Compared in a prototype with Ju Ahn's comment printed on A4:
