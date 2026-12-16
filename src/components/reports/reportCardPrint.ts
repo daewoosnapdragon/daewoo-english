@@ -178,7 +178,7 @@ export function reportCardHtml(s: any, d: any, comment: string, commentSkipped: 
 export function reportCardCss(batch: boolean): string {
   return `*{box-sizing:border-box}
   body{font-family:'Segoe UI',Arial,sans-serif;padding:0;margin:0;color:#222;font-size:12px;background:#f5f0eb;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .card{max-width:760px;margin:24px auto;overflow:hidden;background:#f5f0eb;display:flex;flex-direction:column;height:281mm;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,0.08)${batch ? ';page-break-after:always;break-after:page' : ''}}
+  .card{max-width:194mm;margin:24px auto;overflow:hidden;background:#f5f0eb;display:flex;flex-direction:column;height:281mm;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,0.08)${batch ? ';page-break-after:always;break-after:page' : ''}}
   ${batch ? '.card:last-child{page-break-after:auto;break-after:auto}' : ''}
   @media print{@page{size:A4;margin:8mm}body{padding:0}.card{height:281mm;margin:0;box-shadow:none;border-radius:0}}`
 }

@@ -25,7 +25,7 @@ export interface WhatsNewEntry {
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: 'report-card-roomier-comment', date: '2026-12-21', title: 'Reports: long comments print larger on report cards',
-    body: 'You can now write a long report card comment and still have it print at a size parents can read. The printed report card has less empty space around the header, the scores, the class comparison and the grading scale, so the comment box is bigger and the comment is printed larger. Every report card is still one page, and the other text keeps its size.',
+    body: 'You can now write a long report card comment and still have it print at a size parents can read. The printed report card has less empty space around the header, the scores, the class comparison and the grading scale, so the comment box is bigger and the comment is printed larger. Every report card is still one page. Labels and names keep their size; only the title, the overall grade circle and the big score in each box are a little smaller.',
     path: '/reports', guide: 'report-cards',
   },
   {

@@ -87,3 +87,12 @@ describe('tighter spacing', () => {
     expect(js).not.toContain('- 32 -')
   })
 })
+
+describe('fit width', () => {
+  it('the card is fitted at the printed width, not wider', () => {
+    for (const css of [reportCardCss(false), reportCardCss(true)]) {
+      expect(css).toContain('max-width:194mm')
+      expect(css).not.toContain('max-width:760px')
+    }
+  })
+})
