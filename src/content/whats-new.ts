@@ -24,6 +24,11 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 'report-card-roomier-comment', date: '2026-12-21', title: 'Reports: long comments print larger on report cards',
+    body: 'You can now write a long report card comment and still have it print at a size parents can read. The printed report card has less empty space around the header, the scores, the class comparison and the grading scale, so the comment box is bigger and the comment is printed larger. Every report card is still one page, and the other text keeps its size.',
+    path: '/reports', guide: 'report-cards',
+  },
+  {
     id: 'comment-earlier-versions', date: '2026-12-03', title: 'Reports: get back a comment you replaced',
     body: 'You can now undo a comment that was written over by mistake. Under the comment box on a report card or progress report, Earlier versions lists what the comment said before each change or deletion, with who saved it and when. Put this back restores one, and the text it replaces is kept in the same list. Versions are kept from today on, so a comment replaced before today cannot be brought back this way.',
     path: '/reports', guide: 'report-cards',
