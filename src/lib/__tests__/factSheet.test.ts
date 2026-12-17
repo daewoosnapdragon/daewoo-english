@@ -40,7 +40,7 @@ const ASSESSMENTS = [
   ] },
 ]
 const GRADES = [
-  { assessment_id: 'op', rubric_scores: { ideas: 4, org: 2, conv: 3 } },
+  { assessment_id: 'op', item_responses: [{ q: 1, points: 9, max: 12, levels: { ideas: 4, org: 2, conv: 3 } }] },
   { assessment_id: 'u3', item_responses: [1, 2, 3, 4].map(q => ({ q, points: q === 1 ? 1 : 0, max: 1 })).concat([5, 6, 7, 8].map(q => ({ q, points: 1, max: 1 }))) },
 ]
 
@@ -116,6 +116,22 @@ describe('rubric pieces with descriptors', () => {
     expect(p[0].earned).toBe(13); expect(p[0].possible).toBe(16)
     const n = noticings({ cur: {}, na: {}, midterm: null, prev: null, assessments: paper, grades: [{ assessment_id: 'mix', item_responses: [{ q: 2, points: 6, max: 8, levels: { a: 4, b: 2 } }, { q: 3, points: 7, max: 8, levels: { a: 3, b: 4 } }] }], readingNotes: [], behaviorLogs: [], absences: 0, tardies: 0 })
     expect(n).toContain('Unit 5 paper, 12 Nov: Ideas 4, Organization 2, Clarity 3, Volume 4 (out of 4).')
+  })
+  it('ignores rubric levels left on a paper after the assessment stopped using a rubric', () => {
+    // Scored as a rubric assessment, then edited into an answer key whose
+    // question carries a new rubric: the old levels stay on the grade row.
+    const switched = [{ id: 'sw', name: 'Opinion writing', date: '2026-12-01', rubric: null, question_map: [
+      { num: 1, type: 'rubric', max_points: 8, rubric: { name: 'New', criteria: [{ key: 'a', label: 'Ideas', levels: LV('ideas') }, { key: 'b', label: 'Organization', levels: LV('order') }] } },
+    ] }]
+    const g = [{ assessment_id: 'sw', rubric_scores: { a: 2, b: 2 }, item_responses: [{ q: 1, points: 7, max: 8, levels: { a: 3, b: 4 } }] }]
+    const p = rubricPieces(switched, g)
+    expect(p).toHaveLength(1)
+    expect(p[0].criteria.map(c => [c.label, c.score])).toEqual([['Ideas', 3], ['Organization', 4]])
+    expect(p[0].earned).toBe(7); expect(p[0].possible).toBe(8)
+    const n = noticings({ cur: {}, na: {}, midterm: null, prev: null, assessments: switched, grades: g, readingNotes: [], behaviorLogs: [], absences: 0, tardies: 0 })
+    expect(n).toContain('Opinion writing, 1 Dec: Ideas 3, Organization 4 (out of 4).')
+    // Only stale levels and nothing scored on the new rubric: no rubric at all.
+    expect(rubricPieces(switched, [{ assessment_id: 'sw', rubric_scores: { a: 2, b: 2 } }])).toEqual([])
   })
   it('skips absent papers and pieces with nothing scored', () => {
     expect(rubricPieces(assessments, [{ assessment_id: 'dd', is_absent: true, rubric_scores: { listening: 3 } }, { assessment_id: 'dd', rubric_scores: {} }])).toEqual([])

@@ -139,15 +139,18 @@ function latestRubric(assessments: NoticingAssessment[], grades: NoticingGrade[]
   const candidates = grades
     .filter(g => !g.is_absent && !g.is_exempt)
     .map(g => ({ g, a: byId.get(g.assessment_id) }))
-    .filter(x => x.a && ((x.g.rubric_scores && Object.keys(x.g.rubric_scores).length > 0) || (x.g.item_responses || []).some(r => r.levels && Object.keys(r.levels).length > 0)))
+    .filter(x => x.a && ((x.a.rubric?.criteria?.length && x.g.rubric_scores && Object.keys(x.g.rubric_scores).length > 0) || (x.g.item_responses || []).some(r => r.levels && Object.keys(r.levels).length > 0)))
     .sort((x, y) => String(y.a!.date || '').localeCompare(String(x.a!.date || '')))
   const top = candidates[0]
   if (!top) return null
   const a = top.a!, g = top.g
   // Criteria keys repeat across rubrics (a library rubric is a, b, c), so each
   // rubric item is read against its own criteria, never a shared map.
+  // rubric_scores belong to the assessment's own rubric only. Levels left on the
+  // row after the assessment stopped using a rubric are not read against a
+  // question's rubric, or that rubric would show twice.
   const parts: string[] = []
-  const paperCriteria = a.rubric?.criteria?.length ? a.rubric.criteria : (a.question_map || []).find(q => q.rubric?.criteria?.length)?.rubric?.criteria
+  const paperCriteria = a.rubric?.criteria
   if (paperCriteria?.length && g.rubric_scores) {
     for (const c of paperCriteria) { const v = g.rubric_scores[c.key]; if (v != null) parts.push(`${c.label || c.key} ${Number(v)}`) }
   }
@@ -255,7 +258,8 @@ export function rubricPieces(assessments: NoticingAssessment[], grades: Noticing
     // how a writing task and a speaking task inside one answer-key assessment both show.
     const crits: Array<{ c: RubricCriterion; rubricName: string | null; score: number | null; itemKey: string }> = []
     const push = (c: RubricCriterion, rubricName: string | null, score: number | null, itemKey: string) => { crits.push({ c, rubricName, score, itemKey }) }
-    const paperRubric = a.rubric?.criteria?.length ? a.rubric : (a.question_map || []).find(q => q.rubric?.criteria?.length)?.rubric
+    // rubric_scores belong to the assessment's own rubric only (see latestRubric).
+    const paperRubric = a.rubric
     if (paperRubric?.criteria?.length && g.rubric_scores) {
       for (const c of paperRubric.criteria) push(c, paperRubric.name || null, g.rubric_scores[c.key] == null ? null : Number(g.rubric_scores[c.key]), 'paper')
     }
